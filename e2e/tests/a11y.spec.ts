@@ -22,8 +22,8 @@ for (const theme of ['aurora', 'light', 'pastel']) test(`no accessibility violat
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await noViolations(page, 'start');
     // An error message, then a removed set with its undo (light themes minors)
-    await page.getByRole('button', { name: 'Log Workout' }).click();
-    await expect(page.getByText('Please select an exercise and add at least one set')).toBeVisible();
+    await page.getByRole('button', { name: 'Add Set' }).click();
+    await expect(page.getByText('Please select an exercise', { exact: true })).toBeVisible();
     await noViolations(page, 'an error message');
     await page.getByLabel('Exercise:').selectOption({ label: 'Squats' });
     await page.getByLabel('Reps:').fill('8');
