@@ -107,8 +107,9 @@ const App: React.FC = () => {
       return true;
     }
     if (code === 'no_access' || code === 'hub_unavailable') {
-      // Nobody logged in here: the default look
-      applyTheme(null);
+      // Nobody logged in here: the default look. A hub (or NAS) that doesn't answer says nothing about who is here:
+      // the look shown stays (light themes design 2026-11-29)
+      if (code === 'no_access') applyTheme(null);
       setStatus(code);
       return true;
     }
@@ -365,7 +366,8 @@ const App: React.FC = () => {
               <span className="font-semibold">
                 {new Date(date + 'T00:00:00').toLocaleDateString('en', { weekday: 'short' })}
               </span>
-              <span className="text-xs text-muted">
+              {/* The chosen day's number in ink: muted on its tint fell under 4.5:1 on white (light themes 2026-11-29) */}
+              <span className={`text-xs ${date === selectedDate ? 'text-ink' : 'text-muted'}`}>
                 {new Date(date + 'T00:00:00').getDate()}
               </span>
               {activeDates.has(date) && <span role="img" className="block h-1.5 w-1.5 rounded-full bg-accent" aria-label="has workouts" />}
