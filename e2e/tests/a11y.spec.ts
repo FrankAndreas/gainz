@@ -21,12 +21,21 @@ for (const theme of ['aurora', 'light', 'pastel']) test(`no accessibility violat
     await login(page, request);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await noViolations(page, 'start');
+    // An error message, then a removed set with its undo (light themes minors)
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    await expect(page.getByText('Please select an exercise and add at least one set')).toBeVisible();
+    await noViolations(page, 'an error message');
     await page.getByLabel('Exercise:').selectOption({ label: 'Squats' });
-    await page.getByLabel('Reps:').fill('12');
+    await page.getByLabel('Reps:').fill('8');
     await page.getByRole('button', { name: 'Add Set' }).click();
+    await page.getByRole('button', { name: 'Remove set' }).click();
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await noViolations(page, 'a removed set with its undo');
+    await page.getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByRole('heading', { name: 'Sets to log:' })).toBeVisible();
     await noViolations(page, 'a set to log');
     await page.getByRole('button', { name: 'Log Workout' }).click();
     await expect(page.getByRole('heading', { name: 'Week summary' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Personal records' })).toBeVisible();
     await noViolations(page, 'a logged workout');
 });
