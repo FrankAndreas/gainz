@@ -11,7 +11,7 @@ export const LABEL = 'mb-1.5 block text-sm font-semibold text-ink';
 export const FIELD_BASE =
     'rounded-control border border-line-strong bg-field py-2.5 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent';
 export const FIELD = `${FIELD_BASE} w-full px-3`;
-export const BUTTON = 'btn-primary disabled:cursor-not-allowed disabled:opacity-40';
+export const BUTTON = 'btn-primary disabled:cursor-not-allowed';
 // Without a size: the normal and the small outlined button (no conflicting padding or text size classes)
 const OUTLINED =
     'self-end whitespace-nowrap rounded-control border border-line-strong font-semibold text-ink hover:bg-hover disabled:opacity-30';

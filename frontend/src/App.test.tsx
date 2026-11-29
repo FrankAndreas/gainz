@@ -541,6 +541,20 @@ describe('App — family hub login', () => {
     expect(await screen.findByText('Andreas')).toBeInTheDocument();
   });
 
+  // The look (light themes minors): no access is nobody here, the default; a hub that doesn't answer keeps the look
+  it('resets the theme for no access, keeps it while the hub is away', async () => {
+    document.documentElement.dataset.theme = 'pastel';
+    answer('/me', () => Promise.reject(httpError(503, 'hub_unavailable')));
+    const away = render(<App />);
+    expect(await screen.findByRole('heading', { name: "The family hub can't be reached" })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('pastel');
+    away.unmount();
+    answer('/me', () => Promise.reject(httpError(403, 'no_access')));
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('aurora');
+  });
+
   it('goes through the hub once when renew is due', async () => {
     answer('/me', () => Promise.resolve({ data: ME, headers: { 'x-hub-renew': '1' } }));
     await renderApp();
