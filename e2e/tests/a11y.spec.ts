@@ -1,12 +1,32 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { login } from './helpers';
 
-// axe on the tracker, phone and desktop: a label, contrast or heading the styling breaks fails here
-test('no accessibility violations', async ({ page, request }) => {
-    await login(page, request);
+async function noViolations(page: Page, state: string) {
     const { violations } = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
         .analyze();
-    expect(violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    expect(violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`), state).toEqual([]);
+}
+
+// axe on the tracker, phone and desktop: a label, contrast or heading the styling breaks fails here. In every theme
+// (light themes design 2026-11-29), with a set waiting to be logged and a logged workout (the week summary and records
+// only show with data)
+for (const theme of ['aurora', 'light', 'pastel']) test(`no accessibility violations (${theme})`, async ({ page, request }) => {
+    await page.route('**/api/me', async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), theme } });
+    });
+    await login(page, request);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await noViolations(page, 'start');
+    await page.getByLabel('Exercise:').selectOption({ label: 'Squats' });
+    await page.getByLabel('Reps:').fill('12');
+    await page.getByRole('button', { name: 'Add Set' }).click();
+    await expect(page.getByRole('heading', { name: 'Sets to log:' })).toBeVisible();
+    await noViolations(page, 'a set to log');
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    await expect(page.getByRole('heading', { name: 'Week summary' })).toBeVisible();
+    await noViolations(page, 'a logged workout');
 });

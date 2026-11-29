@@ -9,7 +9,7 @@ export const H2 = 'mb-4 text-2xl';
 export const LABEL = 'mb-1.5 block text-sm font-semibold text-ink';
 // Without a width: FIELD fills its row; the weight and its unit share one (no conflicting width classes)
 export const FIELD_BASE =
-    'rounded-control border border-line-strong bg-field py-2.5 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none';
+    'rounded-control border border-line-strong bg-field py-2.5 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent';
 export const FIELD = `${FIELD_BASE} w-full px-3`;
 export const BUTTON = 'btn-primary disabled:cursor-not-allowed disabled:opacity-40';
 // Without a size: the normal and the small outlined button (no conflicting padding or text size classes)
