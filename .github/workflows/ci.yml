@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Started by the Dependabot auto-merge (its merge starts no push run)
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
@@ -98,8 +100,8 @@ jobs:
   build-and-push:
     needs: [test-backend, test-frontend, e2e]
     runs-on: ubuntu-latest
-    # Only push images on pushes to main (not on PRs)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Only push images from main (a push or the auto-merge's manual start), not from PRs
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
@@ -143,11 +145,16 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
-        run: gh pr merge --merge --delete-branch "$PR_URL"
+        # A merge made with GITHUB_TOKEN starts no push workflows, so main's pipeline is started by hand
+        run: |
+          gh pr merge --merge --delete-branch "$PR_URL"
+          gh workflow run ci.yml --ref main
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
