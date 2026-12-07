@@ -1,8 +1,8 @@
-fastapi==0.165.0
-uvicorn[standard]==0.54.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
 pydantic==2.14.4
 python-multipart==0.0.34
-filelock==4.3.1
+filelock==4.3.2
 # The family hub's client (family-hub/client), pinned to a commit like the sibling apps; the images have no git
 family-hub-client @ https://github.com/FrankAndreas/family-hub/archive/7a9848864c6fad37f791f8ed0f3d4521c4276936.tar.gz#subdirectory=client
 
