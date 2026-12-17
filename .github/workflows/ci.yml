@@ -53,26 +53,19 @@ jobs:
       # Type-checks and builds the bundle the frontend image ships
       - run: npm run --prefix frontend build
 
-  # Browser tests: Playwright starts the family hub (the logins, from a family-hub checkout), the backend (a fresh data
+  # Browser tests: Playwright starts the family hub (the logins, from the hub's image), the backend (a fresh data
   # folder, never backend/data) and the frontend itself (e2e/)
   e2e:
     name: Browser tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: FrankAndreas/family-hub
-          path: family-hub
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
       - run: |
           pip install -r backend/requirements.txt
-          # The hub in an environment of its own: its pinned versions never clash with the tracker's
-          python -m venv "$RUNNER_TEMP/hub-venv"
-          "$RUNNER_TEMP/hub-venv/bin/pip" install -r family-hub/backend/requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
@@ -89,7 +82,8 @@ jobs:
           npm ci --prefix frontend --ignore-scripts
           npm ci --prefix e2e
           cd e2e && npx playwright install --only-shell chromium
-      - run: cd e2e && E2E_PYTHON=python HUB_PYTHON="$RUNNER_TEMP/hub-venv/bin/python" HUB_DIR="$GITHUB_WORKSPACE/family-hub" npm test
+      - run: docker pull "${HUB_IMAGE:-ghcr.io/frankandreas/family-hub/backend:latest}"
+      - run: cd e2e && E2E_PYTHON=python npm test
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
