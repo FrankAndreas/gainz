@@ -1,4 +1,4 @@
-// The tests of backend/test_hub_login.py's TestLogin, and more. Those that need the workouts come with them.
+// The tests of backend/test_hub_login.py's TestLogin, and more. TestOwnWorkouts is in workouts_test.go.
 package api_test
 
 import (
@@ -147,7 +147,8 @@ func TestRenewHeader(t *testing.T) {
 		t.Errorf("X-Hub-Renew %q", got)
 	}
 	// As FastAPI: only an answer that went well asks for it
-	if w := a.do("GET", "/refused", nil, h); w.Code != 404 || w.Header().Get("X-Hub-Renew") != "" {
+	unknown := map[string]any{"exercise_id": "nonexistent", "sets": []any{}, "date": "2026-01-15"}
+	if w := a.do("POST", "/workouts", unknown, h); w.Code != 404 || w.Header().Get("X-Hub-Renew") != "" {
 		t.Errorf("%d, X-Hub-Renew %q", w.Code, w.Header().Get("X-Hub-Renew"))
 	}
 }
@@ -295,4 +296,19 @@ func TestAnUnreadableUsersFileIsA500(t *testing.T) {
 		t.Fatal(err)
 	}
 	answers(t, a.do("GET", "/me", nil, h), 500, `{"detail": "Internal Server Error"}`)
+}
+
+func TestEveryGuardedRouteNeedsALogin(t *testing.T) {
+	a := newTestApp(t)
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/me"}, {"GET", "/exercises"}, {"POST", "/workouts"},
+		{"GET", "/workouts?date_from=2026-01-01&date_to=2026-01-31"}, {"GET", "/workouts"},
+		{"GET", "/workouts/2026-01-05"}, {"GET", "/workouts/not-a-date"}, {"GET", "/records"},
+	} {
+		t.Run(c.method+" "+c.path, func(t *testing.T) {
+			refused(t, a.do(c.method, c.path, nil, nil), 401, "not_logged_in")
+		})
+	}
+	// Before the body is read
+	refused(t, a.send("POST", "/workouts", "{", nil), 401, "not_logged_in")
 }

@@ -1,2 +1,5 @@
 # Python tests (backend/test_*.py) without a Go test of the matching name: one per line, with the reason
 # (or the Go test that stands for it).
+# Names used twice in backend/test_main.py carry their class in Go:
+test_no_workouts_returns_empty  TestListWorkoutDatesNoWorkoutsReturnsEmpty, TestGetRecordsNoWorkoutsReturnsEmpty
+test_io_error_returns_500  TestListWorkoutDatesIoErrorReturns500, TestGetRecordsIoErrorReturns500

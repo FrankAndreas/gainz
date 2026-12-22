@@ -4,6 +4,7 @@ package api
 import (
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/frankandreas/family-hub/go/hub"
@@ -46,6 +47,11 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/health", s.health},
 		{http.MethodGet, "/hub", s.hubLinks},
 		{http.MethodGet, "/me", s.withPerson(s.me)},
+		{http.MethodGet, "/exercises", s.withPerson(s.exercises)},
+		{http.MethodPost, "/workouts", s.withPerson(s.logWorkout)},
+		{http.MethodGet, "/workouts", s.withPerson(s.workoutDates)},
+		{http.MethodGet, "/records", s.withPerson(s.records)},
+		{http.MethodGet, "/workouts/{date}", oneSegment(s.withPerson(s.workout))},
 	}
 }
 
@@ -88,4 +94,15 @@ func (s *server) root(w http.ResponseWriter, _ *http.Request) {
 
 func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// oneSegment answers 404 for a {date} with an encoded slash: Starlette decodes the address before it matches it.
+func oneSegment(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.PathValue("date"), "/") {
+			notFound(w, r)
+			return
+		}
+		next(w, r)
+	}
 }
