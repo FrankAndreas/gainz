@@ -1,11 +1,10 @@
 package api_test
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/frankandreas/family-hub/go/hub"
@@ -40,7 +39,7 @@ func newTestApp(t *testing.T) *testApp {
 	p := people.New(s, client)
 	return &testApp{
 		t: t, dir: dir, store: s, client: client, fake: fakehub.New(client, p.Forget), people: p,
-		handler: api.NewWithStandIns(api.Deps{Store: s, Hub: client, People: p}),
+		handler: api.New(api.Deps{Store: s, Hub: client, People: p}),
 	}
 }
 
@@ -57,15 +56,24 @@ func (a *testApp) login(name string, opts ...fakehub.Option) http.Header {
 
 // do sends a request; body (if not nil) goes as JSON. It may be called from several goroutines at once.
 func (a *testApp) do(method, path string, body any, h http.Header) *httptest.ResponseRecorder {
-	var sent io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			a.t.Error(err)
-		}
-		sent = bytes.NewReader(raw)
+	if body == nil {
+		return a.send(method, path, "", h)
 	}
-	r := httptest.NewRequest(method, path, sent)
+	raw, err := json.Marshal(body)
+	if err != nil {
+		a.t.Error(err)
+	}
+	h = h.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	h.Set("Content-Type", "application/json")
+	return a.send(method, path, string(raw), h)
+}
+
+// send sends a request with the body as it is.
+func (a *testApp) send(method, path, body string, h http.Header) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	for name, values := range h {
 		for _, value := range values {
 			r.Header.Add(name, value)

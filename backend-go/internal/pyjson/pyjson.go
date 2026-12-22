@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -106,6 +107,9 @@ func (o *Object) Set(key string, value any) {
 	}
 	o.values[key] = value
 }
+
+// Keys are the object's keys in their order.
+func (o *Object) Keys() []string { return slices.Clone(o.keys) }
 
 // Len is how many keys the object has.
 func (o *Object) Len() int { return len(o.keys) }

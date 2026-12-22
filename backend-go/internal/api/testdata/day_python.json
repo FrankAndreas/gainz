@@ -1,0 +1,24 @@
+{
+  "date": "2026-01-05",
+  "exercises": [
+    {
+      "exercise_id": "pushups",
+      "sets": [
+        {
+          "reps": 10,
+          "weight": null
+        },
+        {
+          "reps": 8,
+          "weight": 20.0
+        }
+      ],
+      "timestamp": "2026-01-05T08:30:00.000042"
+    },
+    {
+      "exercise_id": "pushups",
+      "sets": [],
+      "timestamp": "2026-01-05T18:00:00"
+    }
+  ]
+}

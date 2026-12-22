@@ -87,3 +87,17 @@ func TestHeadWorksWhereGetDoes(t *testing.T) {
 		}
 	}
 }
+
+// As Starlette: the Allow of a path with two methods names the first one of backend/main.py.
+func TestAllowNamesTheFirstMethodOfThePath(t *testing.T) {
+	app := newApp(t)
+	for path, want := range map[string]string{
+		"/workouts": "POST", "/exercises": "GET", "/records": "GET", "/workouts/2026-01-05": "GET",
+	} {
+		w := request(t, app, "DELETE", path)
+		answers(t, w, 405, `{"detail": "Method Not Allowed"}`)
+		if allow := w.Header().Get("Allow"); allow != want {
+			t.Errorf("%s: Allow %q, want %q", path, allow, want)
+		}
+	}
+}
