@@ -74,3 +74,6 @@ NAS has run Go; deleting it is a later PR.
 - The login is checked before the body is read; FastAPI answers a body that isn't JSON with 422 even without a login.
 - `HEAD` works where `GET` does (FastAPI: 405), and an address with an extra `/` at the end is 404 (FastAPI redirects).
 - FastAPI's `/docs`, `/redoc` and `/openapi.json` are gone.
+- `NaN` and `Infinity` are no numbers: Go refuses them in a request, and a file that holds one is unreadable (500). Python
+  accepts both. The frontend can't send them.
+- Half of a surrogate pair (`"\ud800"`), which only a hand edit makes, becomes U+FFFD when the file is written again.

@@ -79,7 +79,7 @@ tests. Modify `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.githooks/p
 - [ ] **Step 2: Failing tests for `pyjson`:** `Quote("Müller \"x\" 😀")` = `"M\u00fcller \"x\" \ud83d\ude00"`;
   `Float`: 20 → `20.0`, 2.5 → `2.5`, 0.1 → `0.1`, 1e16 → `1e+16`, 0.0001 → `0.0001`, 0.00001 → `1e-05`;
   `Indent({"a":[],"b":{"c":1}})` equals Python's text byte for byte.
-- [ ] **Step 3: Implement `pyjson`** (`Quote` as in `~/work/brightville/backend/internal/pyjson`; DEL stays as it is).
+- [ ] **Step 3: Implement `pyjson`** (`Quote` as in `~/work/brightville/backend/internal/pyjson`, but DEL is `\u007f`, as in Python).
 - [ ] **Step 4: Failing tests for `store`:** `Init` in an empty folder writes `users.json` and `exercises.json` byte-equal to
   what `backend/main.py` writes (keep Python's output as `internal/store/testdata/*.json`) and leaves existing files alone;
   `Init` fails with the folder's path in the message when it can't write; 20 concurrent `Update`s all count; a failing `change`
