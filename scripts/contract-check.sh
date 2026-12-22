@@ -130,7 +130,10 @@ echo "== Routes and refusals"
 "$python" "$session" coverage --state "$tmp/state" || status=1
 
 echo "== The logs"
-if grep -E 'tok-[a-z]' "$tmp/python.log" "$tmp/go.log" | head -5 | grep .; then
+# Not "grep | head": with many lines grep would die of the closed pipe, and pipefail call that "none found"
+found="$(grep -hE 'tok-[a-z]' "$tmp/python.log" "$tmp/go.log" || true)"
+if [ -n "$found" ]; then
+    head -n 5 <<<"$found" | cut -c1-220
     echo "a login is in a log (see above)" >&2
     status=1
 else
