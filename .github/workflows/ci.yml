@@ -50,6 +50,18 @@ jobs:
 
       - run: scripts/go-dev.sh go test -race ./...
 
+      # Every Python test has a Go counterpart
+      - run: scripts/test-parity.sh
+
+  # The same requests against both backends' images, answers and files compared, and each on the other's data
+  contract:
+    name: Contract check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: scripts/contract-check.sh
+
   test-frontend:
     runs-on: ubuntu-latest
     steps:
@@ -73,18 +85,23 @@ jobs:
       - run: npm run --prefix frontend build
 
   # Browser tests: Playwright starts the family hub (the logins, from the hub's image), the backend (a fresh data
-  # folder, never backend/data) and the frontend itself (e2e/)
+  # folder, never backend/data) and the frontend itself (e2e/). Once with each backend
   e2e:
     name: Browser tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [python, go]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: matrix.backend == 'python'
         with:
           python-version: "3.14"
           cache: pip
-      - run: |
-          pip install -r backend/requirements.txt
+      - if: matrix.backend == 'python'
+        run: pip install -r backend/requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
@@ -102,16 +119,19 @@ jobs:
           npm ci --prefix e2e
           cd e2e && npx playwright install --only-shell chromium
       - run: docker pull "${HUB_IMAGE:-ghcr.io/frankandreas/family-hub/backend:latest}"
+      # The Go backend's image is built by the tests themselves
       - run: cd e2e && E2E_PYTHON=python npm test
+        env:
+          E2E_BACKEND: ${{ matrix.backend }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.backend }}
           path: e2e/playwright-report
           retention-days: 7
 
   build-and-push:
-    needs: [test-backend, test-backend-go, test-frontend, e2e]
+    needs: [test-backend, test-backend-go, contract, test-frontend, e2e]
     runs-on: ubuntu-latest
     # Only push images from main (a push or the auto-merge's manual start), not from PRs
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -163,7 +183,7 @@ jobs:
 
   # Merge Dependabot patch and minor updates once all jobs above pass; majors stay manual
   dependabot-automerge:
-    needs: [test-backend, test-backend-go, test-frontend, e2e]
+    needs: [test-backend, test-backend-go, contract, test-frontend, e2e]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
