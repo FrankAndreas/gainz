@@ -1,0 +1,45 @@
+{
+  "version": 1.5,
+  "users": [
+    {
+      "id": "user1",
+      "note": "x",
+      "name": "J\u00f6rg",
+      "created": "2026-01-01T00:00:00",
+      "extra": {
+        "b": [
+          1,
+          0,
+          2500.0,
+          1e+16,
+          1e-07,
+          true,
+          null,
+          {},
+          []
+        ],
+        "a": "\u00fc \ud83c\udf38 <&>"
+      },
+      "hub_id": 3,
+      "is_active": true
+    },
+    {
+      "name": "Old Name",
+      "id": "hub2",
+      "is_active": true,
+      "hub_id": 2
+    },
+    {
+      "id": "user3",
+      "name": "Gone",
+      "hub_id": null
+    },
+    {
+      "id": "hub4",
+      "created": "2026-12-31T23:59:59",
+      "name": "Mia",
+      "hub_id": 4,
+      "is_active": false
+    }
+  ]
+}

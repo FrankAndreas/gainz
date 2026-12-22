@@ -1,0 +1,6 @@
+{"version": 1.50, "users": [
+ {"id": "user1", "note": "x", "name": " JÖRG WEIß ", "created": "2026-01-01T00:00:00",
+  "extra": {"b": [1, -0, 2.5e3, 1e16, 1E-7, true, null, {}, []], "a": "\u00fc 🌸 <&>"}},
+ {"name": "Old Name", "id": "hub2", "is_active": false},
+ {"id": "user3", "name": "Gone", "hub_id": null}
+]}

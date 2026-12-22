@@ -73,3 +73,24 @@ func TestIndentRefusesWhatIsNoJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestAnObjectKeepsItsOrderAndWhatItHolds(t *testing.T) {
+	value, err := pyjson.Decode([]byte(`{"b": 1.50, "a": "ü", "c": [null, true]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := value.(*pyjson.Object)
+	o.Set("a", "x")
+	o.Set("d", 7)
+	if got, ok := o.Get("a"); !ok || got != "x" || o.Len() != 4 {
+		t.Errorf("a %v %v, %d keys", got, ok, o.Len())
+	}
+	got, err := pyjson.Encode(o)
+	want := "{\n  \"b\": 1.5,\n  \"a\": \"x\",\n  \"c\": [\n    null,\n    true\n  ],\n  \"d\": 7\n}"
+	if err != nil || string(got) != want {
+		t.Errorf("%q, %v", got, err)
+	}
+	if _, err := pyjson.Encode(1.5); err == nil {
+		t.Error("a float64 is written")
+	}
+}
