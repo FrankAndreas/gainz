@@ -77,3 +77,7 @@ NAS has run Go; deleting it is a later PR.
 - `NaN` and `Infinity` are no numbers: Go refuses them in a request, and a file that holds one is unreadable (500). Python
   accepts both. The frontend can't send them.
 - Half of a surrogate pair (`"\ud800"`), which only a hand edit makes, becomes U+FFFD when the file is written again.
+- An unexpected error is a 500 with `{"detail": "Internal Server Error"}`; FastAPI sends the bare text.
+- `link-user`'s usage text names the new command, and a broken `users.json` gives one line instead of a traceback.
+- Spaces around the `HUB_*` settings are ignored.
+- A hand-edited `users.json` with an `id` or `name` that isn't text gives a 500.
