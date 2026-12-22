@@ -223,6 +223,7 @@ case_nothing_new() {
     update --force
     exit_code 0
     says "Update complete"
+    grep -q " restart frontend" "$tmp/calls" || wrong "nginx wasn't restarted for the recreated backend"
     works
 }
 
@@ -302,6 +303,29 @@ case_new_image_never_healthy() { # under the same name
     works
 }
 
+case_connection_lost() { # the SSH session that started a switch ends while it waits for a backend that never gets healthy
+    local pid _
+    start src-python fitness-backend
+    name_image fitness-backend-go
+    publish src-go-broken fitness-backend-go
+    : > "$tmp/calls"
+    # Its output goes into a pipe whose reader ends with the first line
+    env -u COMPOSE_PROJECT_NAME PATH="$bin:$PATH" HEALTH_TIMEOUT=60 bash "$app/nas-update.sh" > >(head -n 1 >/dev/null) 2>&1 &
+    pid=$!
+    for _ in $(seq 120); do
+        grep -q " up -d " "$tmp/calls" && break
+        sleep 0.5
+    done
+    kill -HUP "$pid"
+    code=0
+    wait "$pid" || code=$?
+    cp "$app/logs/update.log" "$tmp/out"
+    exit_code 1
+    says "Rolled back"
+    runs backend src-python
+    works
+}
+
 case_rollback_fails() {
     start src-python fitness-backend
     name_image fitness-backend-go
@@ -328,7 +352,7 @@ case_no_image() { # a service without an image line
 
 cases=("$@")
 [ $# -gt 0 ] || cases=(healthcheck_line nothing_new switch_to_go switch_to_python new_image switch_never_healthy
-    new_image_never_healthy rollback_fails no_image)
+    new_image_never_healthy connection_lost rollback_fails no_image)
 failed=0
 for name in "${cases[@]}"; do
     echo "== $name"

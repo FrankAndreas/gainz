@@ -86,3 +86,4 @@ NAS has run Go; deleting it is a later PR.
 - A day in a folder that can't be entered (wrong permissions) is a 500; Python 3.15 answers an empty day.
 - What the HTTP server refuses itself (a control character in a header) gets Go's 400 text, not uvicorn's, and a longer
   answer comes chunked, without `Content-Length`.
+- Go logs no line per request (nginx does); it logs its start, warnings and errors.

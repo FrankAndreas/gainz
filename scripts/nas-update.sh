@@ -182,12 +182,16 @@ if [ -z "$changed" ] && [ "$FORCE" -eq 0 ]; then
     # after a change to .env) instead of calling it up to date
     if ! wait_healthy; then
         compose logs --tail 50 backend >>"$LOG_FILE" 2>&1
-        fail "up to date, but the backend is not healthy (status: ${status:-unknown}); last logs in $LOG_FILE"
+        fail "up to date, but the backend is not healthy (status: ${status:-unknown}); last logs in $LOG_FILE. If an update was cut off before this, go back as under 'Rolling back' in the README"
     fi
     log "Up to date"
     exit 0
 fi
 log "Updating:${changed:- (forced)}"
+
+# From here on the run finishes, or goes back, also when the SSH connection that
+# started it is lost (deploy-nas.sh): the next run would only find a broken app
+trap '' HUP PIPE
 
 # Back up the data first: a new version may change it when it starts.
 # The data is plain JSON files in ./data (the compose file's bind mount); the
@@ -231,10 +235,10 @@ done
 # "compose up" fails as well when the backend doesn't get healthy, as the frontend waits for it
 problem=""
 compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 || problem="docker compose up failed (backend status: $(backend_status))"
-# nginx resolves the backend's address once at startup; a recreated backend may have a new one
+# nginx resolves the backend's address once at startup; a recreated backend may have a new one (with --force, too)
 if [ -z "$problem" ]; then
-    case "$changed" in
-        *backend*) compose restart frontend >>"$LOG_FILE" 2>&1 || problem="restarting frontend failed" ;;
+    case "$changed:$FORCE" in
+        *backend*|*:1) compose restart frontend >>"$LOG_FILE" 2>&1 || problem="restarting frontend failed" ;;
     esac
 fi
 if [ -z "$problem" ] && ! wait_healthy; then

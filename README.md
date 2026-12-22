@@ -341,6 +341,7 @@ sudo docker tag ghcr.io/frankandreas/gainz/fitness-backend:previous ghcr.io/fran
 sudo docker tag ghcr.io/frankandreas/gainz/fitness-frontend:previous ghcr.io/frankandreas/gainz/fitness-frontend:latest
 sudo docker-compose up -d
 ```
+With the Go backend, write `fitness-backend-go` instead of `fitness-backend` in the first of the two `docker tag` lines.
 If the new version changed the data, restore the matching archive from `data-backups/` first
 (`sudo tar -xzf data-backups/data-<date>.tar.gz`, with the app stopped). Pause the scheduled task
 until a fixed version is published, or it installs the new one again the next night.
@@ -398,8 +399,8 @@ scripts/test-nas-update.sh
 
 **Data not saving** — check write permissions on the `data/` directory.
 
-**Backend not starting on the NAS** — `sudo docker logs fitness-backend`. `PermissionError` on `data`: the folder
-must belong to `PUID:PGID` from `.env` (`sudo chown -R <PUID>:<PGID> data`).
+**Backend not starting on the NAS** — `sudo docker logs fitness-backend`. `PermissionError` (Python) or
+`permission denied` (Go) on `data`: the folder must belong to `PUID:PGID` from `.env` (`sudo chown -R <PUID>:<PGID> data`).
 
 **"The family hub can't be reached"** — the backend can't reach `HUB_URL`; check the hub runs and the address.
 
