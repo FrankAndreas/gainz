@@ -1,0 +1,348 @@
+#!/usr/bin/env bash
+# Tests scripts/nas-update.sh with real containers: the switch between the Python and the Go backend, and new images that
+# never get healthy.
+#   scripts/test-nas-update.sh [case...]      (default: all; the names are at the end of this file)
+# PYTHON_IMAGE, GO_IMAGE: images to use instead of building them; NAS_UPDATE: another script to test; PORT: the app's
+# port on 127.0.0.1 (default 8127); COMPOSE_V1: the path of a docker-compose 1.29 to use instead of "docker compose", as
+# on an older DSM. It can't replace containers on Docker 25 or newer, so this needs an older Docker.
+#
+# Needs Docker, curl and python3. The compose file is docker-compose.prod.yml with names and images of this run alone and
+# a faster healthcheck, plus a stand-in family hub (scripts/contract_session.py); all people and workouts are invented.
+# The script under test calls "docker" through a stand-in (below): "pull" takes the images from a list that plays the
+# registry, and nothing is pruned. Everything is removed at the end, also after a failure.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+script="$(realpath "${NAS_UPDATE:-$root/scripts/nas-update.sh}")"
+port="${PORT:-8127}"
+run="fitness-update-test-$$"
+url="http://127.0.0.1:$port/api"
+day=2026-01-05
+
+if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    echo "port $port is taken" >&2
+    exit 1
+fi
+tmp=""
+remove_containers() { # not "compose down": a case may have left a compose file with a mistake
+    local things
+    things=$(docker ps -aq --filter "label=com.docker.compose.project=$run")
+    # shellcheck disable=SC2086  # ids, split on purpose
+    [ -z "$things" ] || docker rm -f $things >/dev/null 2>&1 || true
+}
+cleanup() {
+    local things
+    trap '' INT TERM    # a second one must not leave half of it
+    remove_containers
+    docker network rm "${run}_default" >/dev/null 2>&1 || true
+    things=$(docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=$run/*")
+    # shellcheck disable=SC2086
+    [ -z "$things" ] || docker rmi $things >/dev/null 2>&1 || true
+    [ -z "$tmp" ] || rm -rf "$tmp"
+}
+# Before the first build, so a failure from here on leaves nothing
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+tmp="$(mktemp -d)"
+app="$tmp/$run"    # the app folder; compose names the project after it
+bin="$tmp/bin"
+mkdir -p "$app" "$bin" "$tmp/nginx"
+
+# --- images ------------------------------------------------------------------------------------------------------------
+# $run/src-* are the images; the names the compose file uses are moved between them, as a pull does.
+
+take() { # <name> <image given or empty> <Dockerfile to build, from the repository's root>
+    if [ -n "$2" ]; then docker tag "$2" "$run/$1"; else docker build -q -t "$run/$1" -f "$root/$3" "$root" >/dev/null; fi
+}
+derive() { # <name> <image> <Dockerfile lines>
+    printf 'FROM %s\n%b\n' "$2" "$3" | docker build -q -t "$run/$1" - >/dev/null
+}
+echo "== Images"
+take src-python "${PYTHON_IMAGE:-}" Dockerfile.backend
+take src-go "${GO_IMAGE:-}" backend-go/Dockerfile
+derive src-go-new "$run/src-go" 'LABEL version=new'
+# Never healthy: it answers on another port
+derive src-go-broken "$run/src-go" 'CMD ["serve", "--port", "8009"]'
+# The frontend's nginx with its real settings, without the page
+cp "$root/nginx.conf" "$tmp/nginx/"
+nginx="$(sed -n 's/^FROM \(nginx[^ ]*\).*/\1/p' "$root/Dockerfile.frontend")"
+for version in one two; do
+    printf 'FROM %s\nLABEL version=%s\nCOPY nginx.conf /etc/nginx/conf.d/default.conf\n' "$nginx" "$version" \
+        | docker build -q -t "$run/src-frontend-$version" -f - "$tmp/nginx" >/dev/null
+done
+
+# --- docker, as the script sees it -------------------------------------------------------------------------------------
+# The file "registry" says which image a pull brings for which name, the file "fault" what goes wrong.
+
+real_docker="$(command -v docker)"
+cat > "$bin/docker" <<EOF
+#!/usr/bin/env bash
+tmp="$tmp" docker="$real_docker" v1="${COMPOSE_V1:-}"
+EOF
+cat >> "$bin/docker" <<'EOF'
+called="$(basename "$0") $*"
+printf '%s\n' "${called%%$'\n'*}" >> "$tmp/calls"
+if [ -n "$v1" ] && [ "$1" = compose ]; then echo "docker: 'compose' is not a docker command" >&2; exit 1; fi
+case "$called" in
+    *" pull --quiet "*)
+        while read -r name image; do "$docker" tag "$image" "$name"; done < "$tmp/registry"
+        exit 0 ;;
+    # Would remove other projects' images as well
+    *" image prune "*) exit 0 ;;
+    # The rollback's tag (an image's id onto a name; the :previous tags are not meant)
+    "docker tag sha256:"*":latest")
+        if [ "$(cat "$tmp/fault" 2>/dev/null)" = tag-fails ]; then echo "made to fail" >&2; exit 1; fi ;;
+esac
+if [ "$(basename "$0")" = docker-compose ]; then exec "$v1" "$@"; fi
+exec "$docker" "$@"
+EOF
+chmod +x "$bin/docker"
+[ -z "${COMPOSE_V1:-}" ] || ln -s docker "$bin/docker-compose"
+
+# --- the app -----------------------------------------------------------------------------------------------------------
+
+cp "$root/scripts/contract_session.py" "$tmp/hub.py"
+chmod 644 "$tmp/hub.py"
+
+compose() { # the same one as the script's: each would replace the other's containers
+    local command=("$bin/docker" compose)
+    [ -z "${COMPOSE_V1:-}" ] || command=("$bin/docker-compose")
+    (cd "$app" && "${command[@]}" -p "$run" "$@")
+}
+image_id() { docker image inspect -f '{{.Id}}' "$run/$1"; }
+running() { docker inspect -f '{{.Image}}' "$run-$1"; } # the image's id of the service's container
+health() { docker inspect -f '{{.State.Health.Status}}' "$run-backend"; }
+publish() { # <image> <name>: from the next pull on, the name stands for this image
+    sed -i "\|^$run/$2:latest |d" "$tmp/registry"
+    echo "$run/$2:latest $run/$1" >> "$tmp/registry"
+}
+name_image() { # <name>: the backend's image line in the compose file
+    sed -i "s|image: $run/fitness-backend[a-z-]*:latest|image: $run/$1:latest|" "$app/compose.yaml"
+}
+api() { # <curl arguments>: a request as an invented person, once nginx has found the backend
+    local _
+    for _ in $(seq 60); do
+        if curl -fsS --noproxy '*' --max-time 5 -H 'Authorization: Bearer tok-anna' "$@" 2>/dev/null; then return 0; fi
+        sleep 0.5
+    done
+    echo "no answer: $*" >&2
+    return 1
+}
+save_workout() {
+    api -o /dev/null -H 'Content-Type: application/json' "$url/workouts" \
+        -d "{\"date\":\"$day\",\"exercise_id\":\"pushups\",\"sets\":[{\"reps\":11},{\"reps\":7,\"weight\":2.5}]}"
+}
+reps() { # of the saved workout, as the backend that runs now answers
+    api "$url/workouts/$day" | python3 -c '
+import json, sys
+print(*(s["reps"] for e in json.load(sys.stdin)["exercises"] for s in e["sets"]))'
+}
+data_files() { (cd "$app/data" && find . -type f ! -name '*.lock' -print0 | sort -z | xargs -0 sha256sum); }
+
+start() { # <image> <name>: the app with this backend image under this name, one workout saved, nothing to update
+    remove_containers
+    rm -rf "${app:?}"/* "$app/.env" "$tmp/fault" "$tmp/calls"
+    cp "$script" "$app/nas-update.sh"
+    # The repository's compose file, with names and a faster healthcheck of this run, and the stand-in hub
+    sed -e "s|ghcr.io/frankandreas/gainz/|$run/|" \
+        -e '/^    build:/,/^    container_name:/{/container_name/!d}' \
+        -e 's/interval: 30s/interval: 2s/' -e 's/start_period: 15s/start_period: 6s/' \
+        "$root/docker-compose.prod.yml" > "$app/compose.yaml"
+    cat >> "$app/compose.yaml" <<EOF
+
+  hub:
+    image: $run/src-python
+    container_name: $run-hub
+    command: ["python", "/hub.py", "hub", "--hub", "0.0.0.0:8086"]
+    volumes:
+      - $tmp/hub.py:/hub.py:ro
+EOF
+    printf 'PUID=%s\nPGID=%s\nPORT=127.0.0.1:%s\nCONTAINER_PREFIX=%s\nHUB_URL=http://%s-hub:8086\n' \
+        "$(id -u)" "$(id -g)" "$port" "$run" "$run" > "$app/.env"
+    mkdir -p "$app/data"
+    : > "$tmp/registry"
+    publish src-python fitness-backend
+    publish src-go fitness-backend-go
+    publish src-frontend-one fitness-frontend
+    publish "$1" "$2"
+    name_image "$2"
+    # Only the names in use are on this machine, as on the NAS
+    docker rmi "$run/fitness-backend" "$run/fitness-backend-go" "$run/fitness-backend:previous" \
+        "$run/fitness-backend-go:previous" "$run/fitness-frontend:previous" >/dev/null 2>&1 || true
+    docker tag "$run/$1" "$run/$2"
+    docker tag "$run/src-frontend-one" "$run/fitness-frontend"
+    compose up -d hub backend frontend >"$tmp/up.log" 2>&1 || { cat "$tmp/up.log" >&2; return 1; }
+    save_workout
+}
+
+update() { # [--force]: a night's run of the script; its exit code is in $code, its output in $tmp/out
+    : > "$tmp/calls"
+    code=0
+    env -u COMPOSE_PROJECT_NAME PATH="$bin:$PATH" HEALTH_TIMEOUT=60 bash "$app/nas-update.sh" "$@" \
+        >"$tmp/out" 2>&1 || code=$?
+}
+
+wrong() {
+    echo "   $*"
+    echo "   --- the script's output"
+    sed 's/^/   | /' "$tmp/out" 2>/dev/null || true
+    exit 1
+}
+is() { [ "$2" = "$3" ] || wrong "$1: expected '$3', got '$2'"; }
+says() { grep -qF -- "$1" "$tmp/out" || wrong "the output doesn't say: $1"; }
+exit_code() { is "exit code" "$code" "$1"; }
+runs() { # <service> <image>
+    is "the image of $1" "$(running "$1")" "$(image_id "$2")"
+}
+pruned() { grep -c ' image prune ' "$tmp/calls" || true; }
+backup_name() { basename "$(ls "$app"/data-backups/data-*.tar.gz | tail -n1)"; }
+works() { # healthy, and the workout saved before is there
+    is "the backend's health" "$(health)" healthy
+    is "the saved workout" "$(reps)" "11 7"
+}
+
+# --- the cases ---------------------------------------------------------------------------------------------------------
+
+case_healthcheck_line() { # README and compose give the same healthcheck
+    local line
+    line=$(grep -o 'test: \["CMD-SHELL", "fitness healthcheck .*' "$root/docker-compose.prod.yml") \
+        || { echo "   docker-compose.prod.yml has no healthcheck for both backends"; return 1; }
+    grep -qF -- "$line" "$root/README.md" || { echo "   README.md doesn't give the healthcheck line: $line"; return 1; }
+}
+
+case_nothing_new() {
+    local before
+    start src-python fitness-backend
+    before=$(docker inspect -f '{{.Id}}' "$run-backend" "$run-frontend")
+    update
+    exit_code 0
+    says "Up to date"
+    is "the containers" "$(docker inspect -f '{{.Id}}' "$run-backend" "$run-frontend")" "$before"
+    works
+    # Recreating without anything new (after an edit of the compose file)
+    update --force
+    exit_code 0
+    says "Update complete"
+    works
+}
+
+case_switch_to_go() {
+    start src-python fitness-backend
+    name_image fitness-backend-go
+    update
+    exit_code 0
+    says "Update complete"
+    runs backend src-go
+    works
+    is "fitness-backend:previous" "$(image_id fitness-backend:previous)" "$(image_id src-python)"
+    grep -q "workouts/.*/$day.json" <<<"$(tar -tzf "$app/data-backups/$(backup_name)")" || wrong "the backup lacks the workout"
+    is "prunes" "$(pruned)" 1
+    update
+    exit_code 0
+    says "Up to date"
+}
+
+case_switch_to_python() {
+    start src-go fitness-backend-go
+    name_image fitness-backend
+    update
+    exit_code 0
+    says "Update complete"
+    runs backend src-python
+    works
+    is "fitness-backend-go:previous" "$(image_id fitness-backend-go:previous)" "$(image_id src-go)"
+}
+
+case_new_image() { # a newer image under the same name
+    start src-go fitness-backend-go
+    publish src-go-new fitness-backend-go
+    update
+    exit_code 0
+    runs backend src-go-new
+    works
+    is "fitness-backend-go:previous" "$(image_id fitness-backend-go:previous)" "$(image_id src-go)"
+}
+
+case_switch_never_healthy() { # with a new frontend in the same run; both go back
+    local data night
+    start src-python fitness-backend
+    name_image fitness-backend-go
+    publish src-go-broken fitness-backend-go
+    publish src-frontend-two fitness-frontend
+    data=$(data_files)
+    for night in first second; do # the next night pulls the same image again, and it ends the same way
+        echo "   - the $night night"
+        update
+        exit_code 1
+        says "Rolled back"
+        says "$(backup_name)"
+        says "pause the scheduled task"
+        runs backend src-python
+        runs frontend src-frontend-one
+        is "the data" "$(data_files)" "$data"
+        is "prunes" "$(pruned)" 0
+        # The name the compose file asks for has the old image until the next pull
+        is "fitness-backend-go" "$(image_id fitness-backend-go)" "$(image_id src-python)"
+        works
+    done
+}
+
+case_new_image_never_healthy() { # under the same name
+    local data
+    start src-go fitness-backend-go
+    publish src-go-broken fitness-backend-go
+    data=$(data_files)
+    update
+    exit_code 1
+    says "Rolled back"
+    says "$(backup_name)"
+    runs backend src-go
+    is "the data" "$(data_files)" "$data"
+    is "prunes" "$(pruned)" 0
+    works
+}
+
+case_rollback_fails() {
+    start src-python fitness-backend
+    name_image fitness-backend-go
+    publish src-go-broken fitness-backend-go
+    echo tag-fails > "$tmp/fault"
+    update
+    exit_code 1
+    says "the rollback failed too"
+    says "$(backup_name)"
+    is "prunes" "$(pruned)" 0
+}
+
+case_no_image() { # a service without an image line
+    local before
+    start src-python fitness-backend
+    before=$(docker inspect -f '{{.Id}}' "$run-backend" "$run-frontend")
+    # With "build" instead, so the compose file is still a valid one
+    sed -i "s|image: $run/fitness-frontend:latest|build: $tmp/nginx|" "$app/compose.yaml"
+    update
+    exit_code 1
+    says "names no image for frontend"
+    is "the containers" "$(docker inspect -f '{{.Id}}' "$run-backend" "$run-frontend")" "$before"
+}
+
+cases=("$@")
+[ $# -gt 0 ] || cases=(healthcheck_line nothing_new switch_to_go switch_to_python new_image switch_never_healthy
+    new_image_never_healthy rollback_fails no_image)
+failed=0
+for name in "${cases[@]}"; do
+    echo "== $name"
+    started=$SECONDS
+    set +e
+    ( set -e; "case_$name" )
+    result=$?
+    set -e
+    if [ "$result" = 0 ]; then
+        echo "   ok ($((SECONDS - started))s)"
+    else
+        echo "   FAILED ($((SECONDS - started))s)"
+        failed=$((failed + 1))
+    fi
+done
+echo "== ${#cases[@]} cases, $failed failed"
+[ "$failed" = 0 ]

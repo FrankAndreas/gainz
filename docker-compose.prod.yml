@@ -30,8 +30,11 @@ services:
       - HUB_URL=${HUB_URL:-}
       - HUB_PUBLIC_URL=${HUB_PUBLIC_URL:-}
       - HUB_APP_KEY=${HUB_APP_KEY:-fitness}
+      # Only the Go backend reads it (README, "Trying the Go backend"): it keeps its memory below this
+      - GOMEMLIMIT=64MiB
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      # For both backends: the Go image has "fitness", the Python image has "python"
+      test: ["CMD-SHELL", "fitness healthcheck 2>/dev/null || python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
