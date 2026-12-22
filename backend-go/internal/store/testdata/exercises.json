@@ -1,0 +1,49 @@
+{
+  "bodyweight": [
+    {
+      "id": "pushups",
+      "name": "Push-ups",
+      "category": "bodyweight",
+      "muscle_groups": [
+        "chest",
+        "triceps"
+      ]
+    },
+    {
+      "id": "squats",
+      "name": "Squats",
+      "category": "bodyweight",
+      "muscle_groups": [
+        "legs",
+        "glutes"
+      ]
+    },
+    {
+      "id": "planks",
+      "name": "Planks",
+      "category": "bodyweight",
+      "muscle_groups": [
+        "core"
+      ],
+      "unit": "seconds"
+    }
+  ],
+  "dumbbell": [
+    {
+      "id": "bicep_curls",
+      "name": "Bicep Curls",
+      "category": "dumbbell",
+      "muscle_groups": [
+        "biceps"
+      ]
+    },
+    {
+      "id": "shoulder_press",
+      "name": "Shoulder Press",
+      "category": "dumbbell",
+      "muscle_groups": [
+        "shoulders"
+      ]
+    }
+  ]
+}

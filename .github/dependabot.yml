@@ -26,6 +26,29 @@ updates:
       pip-non-major:
         update-types: ["minor", "patch"]
 
+  # Go backend dependencies
+  - package-ecosystem: "gomod"
+    directory: "/backend-go"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "go"
+    commit-message:
+      prefix: "chore(backend-go)"
+      include: "scope"
+    assignees:
+      - "FrankAndreas"
+    groups:
+      go-non-major:
+        update-types: ["minor", "patch"]
+
   # Frontend npm dependencies
   - package-ecosystem: "npm"
     directory: "/frontend"
@@ -87,3 +110,17 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+
+  # The Go backend's images (runtime and development)
+  - package-ecosystem: "docker"
+    directory: "/backend-go"
+    schedule:
+      interval: "weekly"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(backend-go)"
