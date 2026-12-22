@@ -17,8 +17,9 @@ Not compared, or not exactly:
   - a 422 only by its status and that its detail is a list
   - the content length, transfer encoding (Go sends a longer answer chunked), date and server headers
   - of requests sent together, the order in which their entries are written
-The differences the spec lists ("Deliberate differences") are asked for in `deliberate`, each with what either backend
-must answer; one that answers otherwise is a difference. Nothing here reads backend/data; all people are invented.
+The differences the spec lists ("Deliberate differences") are asked for in `deliberate` (those of link-user in
+`link`), each with what either backend must answer; one that answers otherwise is a difference. Not asked for: spaces
+around the HUB_* settings. Nothing here reads backend/data; all people are invented.
 """
 
 import argparse
@@ -735,6 +736,25 @@ def deliberate(check):
     (check.python.data / "workouts" / "user1" / "2030-01-04.json").unlink()
     K("digits in a date are ASCII", "a full-width date in the address", "GET", "/workouts/%EF%BC%92026-01-15",
       (200, "exercises"), (400, "date must be"), who="anna")
+    name = "half of a surrogate pair becomes U+FFFD"
+    check.both(lambda data: write(data / "workouts" / "user1" / "2030-02-01.json", '{"exercises": [], "x": "\\ud800"}'))
+    K(name, "log into a day with one", "POST", "/workouts", ok, ok, who="anna", body=json.dumps(entry("2030-02-01")).encode())
+    for side, kept in zip(check.sides, ("\\ud800", "\\ufffd")):
+        path = side.data / "workouts" / "user1" / "2030-02-01.json"
+        if kept not in path.read_text():
+            check.differ(name, f"{side.name}'s file has no {kept}: {path.read_text()[:200]!r}")
+        path.unlink()
+
+    before = {side.name: (side.data / "users.json").read_bytes() for side in check.sides}
+    for side in check.sides:
+        users = json.loads(before[side.name])
+        next(u for u in users["users"] if u["id"] == "user1")["id"] = 5
+        write(side.data / "users.json", users)
+    K("an id in users.json that isn't text is a 500", "a number as id", "GET", "/me", (200, '"id":5'),
+      (500, "Internal Server Error"), who="anna")
+    for side in check.sides:
+        (side.data / "users.json").write_bytes(before[side.name])
+
     # Refused by the HTTP server, before either app sees it
     K("the server's own answer to a request it refuses", "a control character in a header", "GET", "/me",
       (400, "Invalid HTTP request"), (400, "Bad Request"), headers=[("Cookie", "hub_session=a\x01b")])
