@@ -8,6 +8,7 @@ import (
 
 	"github.com/frankandreas/family-hub/go/hub"
 
+	"github.com/frankandreas/gainz/backend-go/internal/people"
 	"github.com/frankandreas/gainz/backend-go/internal/store"
 )
 
@@ -15,6 +16,8 @@ import (
 type Deps struct {
 	Store *store.Store
 	Hub   *hub.Client
+	// People are the tracker's people, from the hub.
+	People *people.People
 	// Now is the clock (nil: time.Now).
 	Now func() time.Time
 }
@@ -32,11 +35,18 @@ func New(deps Deps) http.Handler {
 		deps.Now = time.Now
 	}
 	s := &server{Deps: deps}
-	// In the order of backend/main.py: a 405's Allow names the first method of its path, as FastAPI's does
-	return handler([]route{
+	return handler(s.routes())
+}
+
+// routes are the API's, in the order of backend/main.py: a 405's Allow names the first method of its path, as
+// FastAPI's does.
+func (s *server) routes() []route {
+	return []route{
 		{http.MethodGet, "/{$}", s.root},
 		{http.MethodGet, "/health", s.health},
-	})
+		{http.MethodGet, "/hub", s.hubLinks},
+		{http.MethodGet, "/me", s.withPerson(s.me)},
+	}
 }
 
 // handler serves the routes, with FastAPI's answers for an unknown path (404) and a wrong method (405).

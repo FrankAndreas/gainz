@@ -16,7 +16,7 @@ import (
 func TestAnUnknownCommandShowsTheUsage(t *testing.T) {
 	for _, args := range [][]string{{"nonsense"}, {"serve", "extra"}, {"serve", "--port", "0"}, {"healthcheck", "x"}} {
 		var out strings.Builder
-		if code := run(args, &out); code != 2 || !strings.Contains(out.String(), "usage: fitness") {
+		if code := run(args, io.Discard, &out); code != 2 || !strings.Contains(out.String(), "usage: fitness") {
 			t.Errorf("%v: exit %d, %q", args, code, out.String())
 		}
 	}
@@ -103,7 +103,7 @@ func TestServeFailsWithoutADataFolder(t *testing.T) {
 	}
 	t.Setenv("DATA_DIR", file)
 	var out strings.Builder
-	if code := run([]string{"serve"}, &out); code != 1 || !strings.Contains(out.String(), file) {
+	if code := run([]string{"serve"}, io.Discard, &out); code != 1 || !strings.Contains(out.String(), file) {
 		t.Errorf("exit %d, %q", code, out.String())
 	}
 }

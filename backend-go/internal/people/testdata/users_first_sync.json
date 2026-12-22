@@ -1,0 +1,11 @@
+{
+  "users": [
+    {
+      "id": "hub1",
+      "created": "2026-01-05T08:30:00.000042",
+      "name": "Zo\u00eb",
+      "hub_id": 1,
+      "is_active": true
+    }
+  ]
+}

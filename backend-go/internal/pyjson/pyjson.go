@@ -74,29 +74,63 @@ func Float(f float64) string {
 // the first one's place), strings and numbers are written Python's way, and there is no newline at the end. It is an
 // error when raw isn't one JSON value in UTF-8, or has a number too large for a float.
 func Indent(raw []byte) ([]byte, error) {
-	if !Valid(raw) {
-		return nil, errors.New("pyjson: not JSON")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var out bytes.Buffer
-	value, err := read(decoder)
+	value, err := Decode(raw)
 	if err != nil {
 		return nil, err
 	}
-	write(&out, value, 0)
-	return out.Bytes(), nil
+	return Encode(value)
 }
 
 // Valid tells whether raw is one JSON value in UTF-8.
 func Valid(raw []byte) bool { return utf8.Valid(raw) && json.Valid(raw) }
 
-type object struct {
+// Object is a JSON object as Python's dict: its keys keep the order they came in, a new one goes to the end.
+type Object struct {
 	keys   []string
 	values map[string]any
 }
 
-// read is the next value: an *object, a []any, or the text a scalar is written as.
+// NewObject is an object without keys.
+func NewObject() *Object { return &Object{values: map[string]any{}} }
+
+// Get is the key's value, and whether the object has the key.
+func (o *Object) Get(key string) (any, bool) {
+	value, ok := o.values[key]
+	return value, ok
+}
+
+// Set gives the key this value, at its old place if it has one.
+func (o *Object) Set(key string, value any) {
+	if _, seen := o.values[key]; !seen {
+		o.keys = append(o.keys, key)
+	}
+	o.values[key] = value
+}
+
+// Len is how many keys the object has.
+func (o *Object) Len() int { return len(o.keys) }
+
+// Decode is json.loads: an *Object, a []any, a string, a json.Number (its text as it was), a bool or nil. The errors
+// are Indent's.
+func Decode(raw []byte) (any, error) {
+	if !Valid(raw) {
+		return nil, errors.New("pyjson: not JSON")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return read(decoder)
+}
+
+// Encode is json.dumps(value, indent=2), of what Decode gives and of ints.
+func Encode(value any) ([]byte, error) {
+	var out bytes.Buffer
+	if err := write(&out, value, 0); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// read is the next value, as Decode gives it.
 func read(decoder *json.Decoder) (any, error) {
 	token, err := decoder.Token()
 	if err != nil {
@@ -105,7 +139,7 @@ func read(decoder *json.Decoder) (any, error) {
 	switch t := token.(type) {
 	case json.Delim:
 		if t == '{' {
-			o := &object{values: map[string]any{}}
+			o := NewObject()
 			for decoder.More() {
 				key, err := decoder.Token()
 				if err != nil {
@@ -115,11 +149,7 @@ func read(decoder *json.Decoder) (any, error) {
 				if err != nil {
 					return nil, err
 				}
-				name := key.(string) // json.Valid: an object's keys are strings
-				if _, seen := o.values[name]; !seen {
-					o.keys = append(o.keys, name)
-				}
-				o.values[name] = value
+				o.Set(key.(string), value) // json.Valid: an object's keys are strings
 			}
 			_, err := decoder.Token() // the closing brace
 			return o, err
@@ -134,14 +164,12 @@ func read(decoder *json.Decoder) (any, error) {
 		}
 		_, err := decoder.Token() // the closing bracket
 		return list, err
-	case string:
-		return Quote(t), nil
 	case json.Number:
-		return number(string(t))
-	case bool:
-		return strconv.FormatBool(t), nil
+		if _, err := number(string(t)); err != nil {
+			return nil, err
+		}
 	}
-	return "null", nil
+	return token, nil
 }
 
 // number writes a JSON number as Python does: with a fraction or an exponent it is a float, else a whole number of any
@@ -160,33 +188,51 @@ func number(text string) (string, error) {
 	return Float(f), nil
 }
 
-func write(out *bytes.Buffer, value any, depth int) {
+func write(out *bytes.Buffer, value any, depth int) error {
 	switch v := value.(type) {
-	case *object:
-		members(out, '{', '}', len(v.keys), depth, func(i int) {
+	case *Object:
+		return members(out, '{', '}', len(v.keys), depth, func(i int) error {
 			out.WriteString(Quote(v.keys[i]))
 			out.WriteString(": ")
-			write(out, v.values[v.keys[i]], depth+1)
+			return write(out, v.values[v.keys[i]], depth+1)
 		})
 	case []any:
-		members(out, '[', ']', len(v), depth, func(i int) { write(out, v[i], depth+1) })
+		return members(out, '[', ']', len(v), depth, func(i int) error { return write(out, v[i], depth+1) })
 	case string:
-		out.WriteString(v)
+		out.WriteString(Quote(v))
+	case json.Number:
+		text, err := number(string(v))
+		if err != nil {
+			return err
+		}
+		out.WriteString(text)
+	case int:
+		out.WriteString(strconv.Itoa(v))
+	case bool:
+		out.WriteString(strconv.FormatBool(v))
+	case nil:
+		out.WriteString("null")
+	default:
+		return fmt.Errorf("pyjson: can't write a %T", v)
 	}
+	return nil
 }
 
 // members writes an object's or a list's n members, one to a line; none at all stay "{}" or "[]".
-func members(out *bytes.Buffer, open, closing byte, n, depth int, member func(int)) {
+func members(out *bytes.Buffer, open, closing byte, n, depth int, member func(int) error) error {
 	out.WriteByte(open)
 	for i := range n {
 		if i > 0 {
 			out.WriteByte(',')
 		}
 		out.WriteString("\n" + strings.Repeat("  ", depth+1))
-		member(i)
+		if err := member(i); err != nil {
+			return err
+		}
 	}
 	if n > 0 {
 		out.WriteString("\n" + strings.Repeat("  ", depth))
 	}
 	out.WriteByte(closing)
+	return nil
 }
