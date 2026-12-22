@@ -81,3 +81,5 @@ NAS has run Go; deleting it is a later PR.
 - `link-user`'s usage text names the new command, and a broken `users.json` gives one line instead of a traceback.
 - Spaces around the `HUB_*` settings are ignored.
 - A hand-edited `users.json` with an `id` or `name` that isn't text gives a 500.
+- Digits in a date must be ASCII, a whole number has at most 4300 digits (422; Python 400), and a request body must be
+  UTF-8 (400).
