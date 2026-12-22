@@ -83,3 +83,6 @@ NAS has run Go; deleting it is a later PR.
 - A hand-edited `users.json` with an `id` or `name` that isn't text gives a 500.
 - Digits in a date must be ASCII, a whole number has at most 4300 digits (422; Python 400), and a request body must be
   UTF-8 (400).
+- A day in a folder that can't be entered (wrong permissions) is a 500; Python 3.15 answers an empty day.
+- What the HTTP server refuses itself (a control character in a header) gets Go's 400 text, not uvicorn's, and a longer
+  answer comes chunked, without `Content-Length`.
