@@ -49,7 +49,7 @@ NAS has run Go; deleting it is a later PR.
 
 - `ghcr.io/frankandreas/gainz/fitness-backend-go`, on Alpine, user 999:999, port 8000, data in `/app/backend/data`: the
   same mount as Python.
-- One compose healthcheck that works for both images (`wget`, else `python`), and `GOMEMLIMIT`.
+- One compose healthcheck that works for both images (`fitness healthcheck`, else `python`), and `GOMEMLIMIT`.
 - `nas-update.sh` today compares the running container with the tag of the image it already runs, so a new image name in
   `compose.yaml` counts as up to date. It must compare with the image the compose file names. It must also go back to
   the previous image when the new backend doesn't get healthy. Both get a test.
@@ -71,4 +71,6 @@ NAS has run Go; deleting it is a later PR.
 - Request bodies have a size limit.
 - Number types are strict: Python also accepts `"5"` or `true` for a number. The frontend sends numbers.
 - The text inside a 422 answer may differ from Pydantic's; the status is the same. The frontend doesn't read it.
+- The login is checked before the body is read; FastAPI answers a body that isn't JSON with 422 even without a login.
+- `HEAD` works where `GET` does (FastAPI: 405), and an address with an extra `/` at the end is 404 (FastAPI redirects).
 - FastAPI's `/docs`, `/redoc` and `/openapi.json` are gone.
