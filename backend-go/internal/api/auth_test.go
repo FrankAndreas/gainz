@@ -261,6 +261,7 @@ func TestWhereTheLoginIsRead(t *testing.T) {
 		{"of two, the last", http.Header{"Cookie": {"hub_session=tok-Nobody; hub_session=tok-Andreas"}}, 200},
 		{"of two headers, the last", http.Header{"Cookie": {"hub_session=tok-Andreas", "hub_session=tok-Nobody"}}, 401},
 		{"an empty last one", cookie("tok-Andreas; hub_session="), 401},
+		{"a chunk without = is no cookie of that name", cookie("tok-Andreas; hub_session"), 200},
 		{"another name", http.Header{"Cookie": {"Hub_session=tok-Andreas"}}, 401},
 	} {
 		if w := a.do("GET", "/me", nil, c.header); w.Code != c.status {

@@ -28,3 +28,16 @@ func TestWhatCantBeWrittenAsJSONIsA500(t *testing.T) {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
+
+// As Python's http.cookies._unquote: only three ASCII digits are an octal escape.
+func TestUnquote(t *testing.T) {
+	for quoted, want := range map[string]string{
+		`"tok-\101ndreas"`: "tok-Andreas",
+		`"a\€b"`:           "a€b",
+		`"a\"b\\c"`:        `a"b\c`,
+	} {
+		if got := unquote(quoted); got != want {
+			t.Errorf("unquote(%s) = %q, want %q", quoted, got, want)
+		}
+	}
+}
