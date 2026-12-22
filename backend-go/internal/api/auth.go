@@ -170,8 +170,9 @@ func sessionCookie(r *http.Request) string {
 	found := ""
 	for _, header := range r.Header.Values("Cookie") {
 		for chunk := range strings.SplitSeq(header, ";") {
-			name, value, _ := strings.Cut(chunk, "=")
-			if strings.TrimSpace(name) == cookieName {
+			// Without "=" it is a value without a name to Starlette
+			name, value, ok := strings.Cut(chunk, "=")
+			if ok && strings.TrimSpace(name) == cookieName {
 				found = unquote(strings.TrimSpace(value))
 			}
 		}
@@ -187,7 +188,8 @@ func unquote(value string) string {
 		return value
 	}
 	return escaped.ReplaceAllStringFunc(value[1:len(value)-1], func(found string) string {
-		if len(found) == 4 {
+		// The length alone would also fit a backslash before a character of three bytes
+		if len(found) == 4 && found[1] >= '0' && found[1] <= '3' {
 			n, _ := strconv.ParseUint(found[1:], 8, 8) // three octal digits below 0o400
 			return string([]byte{byte(n)})
 		}
