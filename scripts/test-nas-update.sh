@@ -264,7 +264,7 @@ case_switch_to_python() { # as in the README's "The way back to Python"
     is "fitness-backend:previous" "$(image_id fitness-backend:previous)" "$(image_id src-go)"
 }
 
-case_drop_backend_go() { # the name from the time of both backends, for the same image; --force makes the new one stick
+case_rename() { # another name for the same image; --force makes the new one stick
     start src-go fitness-backend-go:latest
     name_image fitness-backend:latest
     update --force
@@ -377,7 +377,7 @@ case_no_image() { # a service without an image line
 }
 
 cases=("$@")
-[ $# -gt 0 ] || cases=(readme nothing_new switch_to_go switch_to_python drop_backend_go new_image switch_never_healthy
+[ $# -gt 0 ] || cases=(readme nothing_new switch_to_go switch_to_python rename new_image switch_never_healthy
     new_image_never_healthy connection_lost rollback_fails no_image)
 failed=0
 for name in "${cases[@]}"; do
