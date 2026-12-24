@@ -3,7 +3,7 @@ import path from 'node:path';
 
 // The tests start their own family hub (the hub's Docker image, HUB_IMAGE: logins and people, Admin PIN 1111), backend (a
 // fresh data folder in .tmp, never backend/data with the real workouts) and frontend on ports of their own, so a dev
-// server on 8000/3000 is never touched. BACKEND_IMAGE: the backend's image to run (built from backend/ when unset).
+// server on 8000/3000 is never touched. E2E_BACKEND_IMAGE: the backend's image to run (built from backend/ when unset).
 // HUB_IMAGE: the hub's image (default ghcr.io/frankandreas/family-hub/backend:latest; `docker pull` it for a newer hub).
 export const BACKEND = 'http://localhost:8100';
 export const FRONTEND = 'http://localhost:3100';
@@ -28,8 +28,8 @@ const hubCommand = `docker rm -f ${hubContainer} >/dev/null 2>&1; rm -rf "${hubD
 const backendEnv: Record<string, string> = { HUB_URL: HUB, HUB_PUBLIC_URL: HUB, HUB_APP_KEY: 'fitness' };
 // The backend runs in its image, on the host's network (it asks the hub at localhost), as the host's user
 const backendContainer = 'fitness-e2e-backend';
-const backendImage = process.env.BACKEND_IMAGE || 'fitness-e2e-backend';
-const backendBuild = process.env.BACKEND_IMAGE ? '' : `docker build -q -t ${backendImage} -f backend/Dockerfile . >/dev/null && `;
+const backendImage = process.env.E2E_BACKEND_IMAGE || 'fitness-e2e-backend';
+const backendBuild = process.env.E2E_BACKEND_IMAGE ? '' : `docker build -q -t ${backendImage} -f backend/Dockerfile . >/dev/null && `;
 const backendCommand = `docker rm -f ${backendContainer} >/dev/null 2>&1; rm -rf "${data}" && mkdir -p "${data}" && `
     + `${backendBuild}exec docker run --rm --name ${backendContainer} --network host --user "$(id -u):$(id -g)" `
     + `-v "${data}:/app/backend/data" ` + Object.keys(backendEnv).map(name => `-e ${name} `).join('')
