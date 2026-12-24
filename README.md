@@ -285,8 +285,6 @@ sudo docker tag ghcr.io/frankandreas/gainz/fitness-backend:previous ghcr.io/fran
 sudo docker tag ghcr.io/frankandreas/gainz/fitness-frontend:previous ghcr.io/frankandreas/gainz/fitness-frontend:latest
 sudo docker-compose up -d
 ```
-While `compose.yaml` still names `fitness-backend-go`, write that instead of `fitness-backend` in the first of the two
-`docker tag` lines.
 If the new version changed the data, restore the matching archive from `data-backups/` first
 (`sudo tar -xzf data-backups/data-<date>.tar.gz`, with the app stopped). Pause the scheduled task
 until a fixed version is published, or it installs the new one again the next night.
