@@ -2,33 +2,9 @@
 
 version: 2
 updates:
-  # Backend Python dependencies
-  - package-ecosystem: "pip"
-    directory: "/backend"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    # Wait a few days after a release before proposing it
-    cooldown:
-      default-days: 3
-      semver-major-days: 7
-    open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "python"
-    commit-message:
-      prefix: "chore(backend)"
-      include: "scope"
-    assignees:
-      - "FrankAndreas"
-    groups:
-      # Non-major updates in one PR, majors on their own
-      pip-non-major:
-        update-types: ["minor", "patch"]
-
-  # Go backend dependencies
+  # Backend dependencies
   - package-ecosystem: "gomod"
-    directory: "/backend-go"
+    directory: "/backend"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -41,7 +17,7 @@ updates:
       - "dependencies"
       - "go"
     commit-message:
-      prefix: "chore(backend-go)"
+      prefix: "chore(backend)"
       include: "scope"
     assignees:
       - "FrankAndreas"
@@ -99,7 +75,7 @@ updates:
       actions-non-major:
         update-types: ["minor", "patch"]
 
-  # Docker
+  # The frontend's image
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
@@ -111,9 +87,9 @@ updates:
       - "dependencies"
       - "docker"
 
-  # The Go backend's images (runtime and development)
+  # The backend's images (runtime and development)
   - package-ecosystem: "docker"
-    directory: "/backend-go"
+    directory: "/backend"
     schedule:
       interval: "weekly"
     # Wait a few days after a release before proposing it
@@ -123,4 +99,4 @@ updates:
       - "dependencies"
       - "docker"
     commit-message:
-      prefix: "chore(backend-go)"
+      prefix: "chore(backend)"

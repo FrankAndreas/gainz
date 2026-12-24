@@ -1,18 +1,6 @@
 # Runtime data — contains personal workout logs
 data/
 
-# Python
-.coverage
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-dist/
-build/
-.pytest_cache/
-.mypy_cache/
-
 # Node
 node_modules/
 frontend/dist/
@@ -32,6 +20,6 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 
-# Lock files created by filelock
+# Lock files the backend makes next to its data files
 *.lock
 frontend/public/theme-init.js

@@ -5,8 +5,8 @@
 # published or the compose file names another one, backs up the data folder,
 # recreates the app containers and waits until the backend is healthy. If it
 # doesn't get healthy, the previous images are put back (rollback); the data is
-# not. That also works between the Python and the Go backend, in both
-# directions. Without a new image it only checks that the backend is healthy.
+# not. That also works for the way back to the former Python backend.
+# Without a new image it only checks that the backend is healthy.
 # The compose/.env configuration is never changed by this script.
 #
 # Usage:   nas-update.sh [--force] [APP_DIR]

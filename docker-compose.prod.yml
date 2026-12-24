@@ -13,12 +13,10 @@ services:
     image: ghcr.io/frankandreas/gainz/fitness-backend:latest
     build:
       context: .
-      dockerfile: Dockerfile.backend
+      dockerfile: backend/Dockerfile
     container_name: ${CONTAINER_PREFIX:-fitness}-backend
     user: "${PUID:-999}:${PGID:-999}"
     restart: unless-stopped
-    # Single uvicorn worker is intentional: correct for a low-RAM NAS and ≤10 concurrent users.
-    # Do not raise mem_limit without also increasing --workers in Dockerfile.backend.
     mem_limit: 256m
     memswap_limit: 256m
     volumes:
@@ -30,11 +28,10 @@ services:
       - HUB_URL=${HUB_URL:-}
       - HUB_PUBLIC_URL=${HUB_PUBLIC_URL:-}
       - HUB_APP_KEY=${HUB_APP_KEY:-fitness}
-      # Only the Go backend reads it (README, "Trying the Go backend"): it keeps its memory below this
+      # The backend tries to keep its memory below this
       - GOMEMLIMIT=64MiB
     healthcheck:
-      # For both backends: the Go image has "fitness", the Python image has "python"
-      test: ["CMD-SHELL", "fitness healthcheck 2>/dev/null || python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1"]
+      test: ["CMD", "fitness", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
