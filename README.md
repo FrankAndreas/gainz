@@ -1,6 +1,6 @@
 # gainz
 
-Personal home workout tracker — log sets & reps, browse week history, and track personal records. FastAPI backend (or the same one in Go, see [Trying the Go backend](#trying-the-go-backend)) · React/TypeScript frontend · Docker-ready for self-hosting on a NAS.
+Personal home workout tracker — log sets & reps, browse week history, and track personal records. Go backend · React/TypeScript frontend · Docker-ready for self-hosting on a NAS.
 
 ## Features
 
@@ -33,7 +33,7 @@ Personal home workout tracker — log sets & reps, browse week history, and trac
 4. **Start the servers** (inside the container terminal)
    ```bash
    # Backend
-   uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+   cd backend && DATA_DIR="$PWD/data" go run ./cmd/fitness
 
    # Frontend (separate terminal)
    cd frontend && npm start
@@ -81,7 +81,7 @@ To add more exercises edit `data/exercises.json` (created on first run):
 ```
 
 Extra keys of your own belong on an exercise, as a further key next to `name`. Don't add one at the top level, next to
-the categories: a text there makes saving every workout fail, in both backends.
+the categories: a text there makes saving every workout fail.
 
 ## Project Structure
 
@@ -90,10 +90,10 @@ gainz/
 ├── .devcontainer/          # Dev container configuration
 ├── .github/workflows/      # CI pipeline (test + build + push to ghcr.io)
 ├── backend/
-│   ├── main.py             # FastAPI application
-│   ├── requirements.txt    # Python dependencies
-│   └── test_main.py        # pytest test suite (97 % coverage)
-├── backend-go/             # The same backend in Go (cmd/, internal/, its own Dockerfile)
+│   ├── cmd/fitness/        # The program: serve, healthcheck, link-user
+│   ├── internal/           # API, people from the hub, data files (tests next to the code)
+│   ├── Dockerfile          # The image for the NAS
+│   └── dev.Dockerfile      # Go for development (dev container, scripts/go-dev.sh)
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx         # Main React component
@@ -103,12 +103,8 @@ gainz/
 ├── scripts/
 │   ├── nas-update.sh       # Nightly auto-update on the NAS
 │   ├── deploy-nas.sh       # Deploy from this machine over SSH
-│   ├── test-nas-update.sh  # Tests nas-update.sh: the switch and the rollback
-│   ├── go-dev.sh           # Go in Docker
-│   ├── test-parity.sh      # Every Python test has a Go test
-│   ├── contract-check.sh   # Both backends answer and write the same (contract_session.py)
-│   └── measure-memory.sh   # Memory of both backends
-├── Dockerfile.backend
+│   ├── test-nas-update.sh  # Tests nas-update.sh: updates and the rollback (with fake_hub.py)
+│   └── go-dev.sh           # Go in Docker
 ├── Dockerfile.frontend
 ├── docker-compose.prod.yml # NAS deployment (compose.yaml on the NAS)
 ├── .env.example            # Settings for the NAS deployment
@@ -181,8 +177,7 @@ Returns dates within the range that have at least one logged workout.
 The app runs as two containers from images on GitHub Container Registry, built by GitHub Actions on
 every push to `main`:
 
-- **backend** (`ghcr.io/frankandreas/gainz/fitness-backend`): the API; all data lives in `./data`. The same API in Go is
-  `ghcr.io/frankandreas/gainz/fitness-backend-go` (see [Trying the Go backend](#trying-the-go-backend))
+- **backend** (`ghcr.io/frankandreas/gainz/fitness-backend`): the API; all data lives in `./data`.
 - **frontend** (`ghcr.io/frankandreas/gainz/fitness-frontend`): nginx serving the app on port 8080
   inside the container, forwarding `/api` to the backend
 
@@ -236,8 +231,6 @@ are not logged in.
    names in `users.json` (e.g. `Andreas`). Someone whose name doesn't match (e.g. `Family Member`) gets a new, empty
    account; link the old one by hand with their id in the hub:
    ```bash
-   sudo docker exec fitness-backend python backend/link_user.py user2 <hub id>
-   # with the Go backend:
    sudo docker exec fitness-backend fitness link-user user2 <hub id>
    ```
 5. **Clean up.** Remove `JWT_SECRET`, `JWT_EXPIRE_DAYS` and `INITIAL_PASSWORD_*` from `.env`, and delete
@@ -281,55 +274,6 @@ cp .deploy.env.example .deploy.env   # once; then set NAS_HOST and NAS_DIR
 scripts/deploy-nas.sh
 ```
 
-### Trying the Go backend
-
-`backend-go/` is the same backend in Go: the same API and the same files in `data/`, so you can switch between the two at
-any time, and nothing is converted. Its main point is memory, measured at rest: 7.7 MiB, against 59.5 MiB with Python.
-
-Do the steps in this order. Always change over with `nas-update.sh`, never with `docker compose up`: only the script
-backs up the data first and goes back when the new backend doesn't get healthy.
-
-1. **Make the image public.** After the first build from `main`, on GitHub: your profile → **Packages** →
-   `gainz/fitness-backend-go` → **Package settings → Change visibility → Public**. (Or log in to the registry as root on
-   the NAS, as under [Automatic updates](#automatic-updates).)
-2. **Get the new `nas-update.sh` onto the NAS first.** An older one doesn't notice a changed image name (it says "Up to
-   date") and can't go back. Either `scripts/deploy-nas.sh` from your computer (it uploads the script itself, shows the
-   difference and runs it), or copy `scripts/nas-update.sh` into `/volume1/docker/fitness-tracker` by hand and
-   `sudo chmod +x` it.
-3. **Prepare `compose.yaml`** on the NAS. In the `backend` service, add to `environment`:
-   ```yaml
-         - GOMEMLIMIT=64MiB
-   ```
-   and replace the `healthcheck`'s `test` line with this one, which works for both backends:
-   ```yaml
-         test: ["CMD-SHELL", "fitness healthcheck 2>/dev/null || python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1"]
-   ```
-   Then recreate the containers, still with Python: `scripts/deploy-nas.sh --force`, or on the NAS
-   ```bash
-   sudo /volume1/docker/fitness-tracker/nas-update.sh --force
-   ```
-   It should end with "Update complete, backend healthy". If it doesn't, correct the two lines before going on.
-4. **Switch.** Change the backend's image line in `compose.yaml` to
-   ```yaml
-       image: ghcr.io/frankandreas/gainz/fitness-backend-go:latest
-   ```
-   and run the script again: `scripts/deploy-nas.sh`, or `sudo /volume1/docker/fitness-tracker/nas-update.sh`.
-5. **Check:**
-   - log in (from the hub)
-   - save a workout
-   - the week history shows it and the older ones
-   - the records are as before
-   - memory: `sudo docker stats --no-stream fitness-backend`
-   - the next morning: `logs/update.log` ends with "Up to date" or "Update complete"
-
-**If the new backend doesn't get healthy,** the script puts the previous image back, says "Rolled back" and ends with a
-failure. It does so under the name `compose.yaml` asks for, so the local `fitness-backend-go:latest` then is the Python
-image (or the other way round) until the next pull. The next night's run pulls the new image and tries again: **set the
-image line back, or pause the scheduled task,** until the problem is fixed.
-
-**The way back:** set the image line to `ghcr.io/frankandreas/gainz/fitness-backend:latest` and run the script again.
-Workouts saved with the Go backend are still there. The healthcheck and `GOMEMLIMIT` can stay.
-
 ### Rolling back
 
 Before each update the running images are tagged `:previous` (after a change of the image name, under the old name: to
@@ -341,43 +285,41 @@ sudo docker tag ghcr.io/frankandreas/gainz/fitness-backend:previous ghcr.io/fran
 sudo docker tag ghcr.io/frankandreas/gainz/fitness-frontend:previous ghcr.io/frankandreas/gainz/fitness-frontend:latest
 sudo docker-compose up -d
 ```
-With the Go backend, write `fitness-backend-go` instead of `fitness-backend` in the first of the two `docker tag` lines.
+While `compose.yaml` still names `fitness-backend-go`, write that instead of `fitness-backend` in the first of the two
+`docker tag` lines.
 If the new version changed the data, restore the matching archive from `data-backups/` first
 (`sudo tar -xzf data-backups/data-<date>.tar.gz`, with the app stopped). Pause the scheduled task
 until a fixed version is published, or it installs the new one again the next night.
 
+### The way back to Python
+
+Until December 2026 the backend was written in Python. Both use the same files in `data/`, so nothing is converted, and
+workouts saved since are still there. The last Python image stays on the registry. In the `backend` part of the NAS's
+`compose.yaml`, put this image line, and this healthcheck line, which fits both backends:
+```yaml
+    image: ghcr.io/frankandreas/gainz/fitness-backend:b054d404d80e9a00afaa84d9c3aca443085ab41b
+    ...
+      test: ["CMD-SHELL", "fitness healthcheck 2>/dev/null || python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1"]
+```
+Then run `sudo /volume1/docker/fitness-tracker/nas-update.sh`, never `docker compose up`: only the script backs up the
+data first, and goes back by itself when the new backend doesn't get healthy. The scheduled task can stay on, as this tag
+never changes. For Go again, set the image line to `ghcr.io/frankandreas/gainz/fitness-backend:latest` and run the script.
+
 ## Development
-
-### Pre-commit hooks
-
-Hooks run automatically before every commit: file hygiene, Python linting (ruff), backend tests, TypeScript type-check, ESLint, and frontend tests.
-
-```bash
-pip install pre-commit
-pre-commit install
-```
-
-After that, every `git commit` triggers the checks. To run them manually on all files:
-
-```bash
-pre-commit run --all-files
-```
 
 ### Running tests
 
 ```bash
-# Backend (from repo root)
-python -m pytest backend -v
+# Backend (in Docker, no Go needed)
+scripts/go-dev.sh go test -race ./...
 
 # Frontend
 cd frontend && npm test
 
-# Go backend (in Docker, no Go needed)
-GO_DIR=backend-go scripts/go-dev.sh go test -race ./...
-scripts/test-parity.sh       # every Python test has a Go test
-scripts/contract-check.sh    # the same requests against both backends
+# Browser tests (they build the backend's image and start a family hub in Docker)
+cd e2e && npm ci && npx playwright install --only-shell chromium && npm test
 
-# The NAS update script: switching the backend and rolling back (real containers, needs curl and python3)
+# The NAS update script: updating, rolling back and the way back to Python (real containers, needs curl and python3)
 scripts/test-nas-update.sh
 ```
 
@@ -389,18 +331,18 @@ scripts/test-nas-update.sh
 | `HUB_PUBLIC_URL` | `HUB_URL` | Where browsers log in (the hub's home address) |
 | `HUB_APP_KEY` | `fitness` | The tracker's key in the hub |
 | `API_PROXY` | `http://localhost:8000` | Where the Vite dev server forwards `/api` |
-| `GOMEMLIMIT` | `64MiB` in the compose file | Go backend only: memory it tries to stay below |
+| `GOMEMLIMIT` | `64MiB` in the compose file | Memory the backend tries to stay below |
 
 ## Troubleshooting
 
-**Backend not starting** — check port 8000 is free; run `pip install -r backend/requirements.txt` inside the container.
+**Backend not starting** — check port 8000 is free.
 
 **Frontend not loading** — check port 3000 is free; run `npm install` inside `frontend/`.
 
 **Data not saving** — check write permissions on the `data/` directory.
 
-**Backend not starting on the NAS** — `sudo docker logs fitness-backend`. `PermissionError` (Python) or
-`permission denied` (Go) on `data`: the folder must belong to `PUID:PGID` from `.env` (`sudo chown -R <PUID>:<PGID> data`).
+**Backend not starting on the NAS** — `sudo docker logs fitness-backend`. `permission denied` on
+`data`: the folder must belong to `PUID:PGID` from `.env` (`sudo chown -R <PUID>:<PGID> data`).
 
 **"The family hub can't be reached"** — the backend can't reach `HUB_URL`; check the hub runs and the address.
 

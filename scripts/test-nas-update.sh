@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Tests scripts/nas-update.sh with real containers: the switch between the Python and the Go backend, and new images that
-# never get healthy.
+# Tests scripts/nas-update.sh with real containers: new images, new images that never get healthy, and
+# the way back to the former Python backend and from it.
 #   scripts/test-nas-update.sh [case...]      (default: all; the names are at the end of this file)
-# PYTHON_IMAGE, GO_IMAGE: images to use instead of building them; NAS_UPDATE: another script to test; PORT: the app's
-# port on 127.0.0.1 (default 8127); COMPOSE_V1: the path of a docker-compose 1.29 to use instead of "docker compose", as
+# GO_IMAGE: the backend's image to use instead of building it; PYTHON_IMAGE: the Python one's instead of the last one
+# published (below, pulled); NAS_UPDATE: another script to test; PORT: the app's port on 127.0.0.1 (default 8127); COMPOSE_V1: the path of a docker-compose 1.29 to use instead of "docker compose", as
 # on an older DSM. It can't replace containers on Docker 25 or newer, so this needs an older Docker.
 #
 # Needs Docker, curl and python3. The compose file is docker-compose.prod.yml with names and images of this run alone and
-# a faster healthcheck, plus a stand-in family hub (scripts/contract_session.py); all people and workouts are invented.
+# a faster healthcheck, plus a stand-in family hub (scripts/fake_hub.py); all people and workouts are invented.
 # The script under test calls "docker" through a stand-in (below): "pull" takes the images from a list that plays the
 # registry, and nothing is pruned. Everything is removed at the end, also after a failure.
 set -euo pipefail
@@ -18,6 +18,8 @@ port="${PORT:-8127}"
 run="fitness-update-test-$$"
 url="http://127.0.0.1:$port/api"
 day=2026-01-05
+# Python is no longer in the repository: its last image, as the README's "The way back to Python" names it
+last_python=ghcr.io/frankandreas/gainz/fitness-backend:b054d404d80e9a00afaa84d9c3aca443085ab41b
 
 if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
     echo "port $port is taken" >&2
@@ -58,8 +60,11 @@ derive() { # <name> <image> <Dockerfile lines>
     printf 'FROM %s\n%b\n' "$2" "$3" | docker build -q -t "$run/$1" - >/dev/null
 }
 echo "== Images"
-take src-python "${PYTHON_IMAGE:-}" Dockerfile.backend
-take src-go "${GO_IMAGE:-}" backend-go/Dockerfile
+if [ -z "${PYTHON_IMAGE:-}" ] && ! docker image inspect "$last_python" >/dev/null 2>&1; then
+    docker pull -q "$last_python" >/dev/null
+fi
+take src-python "${PYTHON_IMAGE:-$last_python}"
+take src-go "${GO_IMAGE:-}" backend/Dockerfile
 derive src-go-new "$run/src-go" 'LABEL version=new'
 # Never healthy: it answers on another port
 derive src-go-broken "$run/src-go" 'CMD ["serve", "--port", "8009"]'
@@ -101,7 +106,7 @@ chmod +x "$bin/docker"
 
 # --- the app -----------------------------------------------------------------------------------------------------------
 
-cp "$root/scripts/contract_session.py" "$tmp/hub.py"
+cp "$root/scripts/fake_hub.py" "$tmp/hub.py"
 chmod 644 "$tmp/hub.py"
 
 compose() { # the same one as the script's: each would replace the other's containers
@@ -112,12 +117,18 @@ compose() { # the same one as the script's: each would replace the other's conta
 image_id() { docker image inspect -f '{{.Id}}' "$run/$1"; }
 running() { docker inspect -f '{{.Image}}' "$run-$1"; } # the image's id of the service's container
 health() { docker inspect -f '{{.State.Health.Status}}' "$run-backend"; }
-publish() { # <image> <name>: from the next pull on, the name stands for this image
-    sed -i "\|^$run/$2:latest |d" "$tmp/registry"
-    echo "$run/$2:latest $run/$1" >> "$tmp/registry"
+publish() { # <image> <name:tag>: from the next pull on, the name stands for this image
+    sed -i "\|^$run/$2 |d" "$tmp/registry"
+    echo "$run/$2 $run/$1" >> "$tmp/registry"
 }
-name_image() { # <name>: the backend's image line in the compose file
-    sed -i "s|image: $run/fitness-backend[a-z-]*:latest|image: $run/$1:latest|" "$app/compose.yaml"
+name_image() { # <name:tag>: the backend's image line in the compose file
+    sed -i "s|image: $run/fitness-backend.*|image: $run/$1|" "$app/compose.yaml"
+}
+healthcheck_for_both() { # the README's line for the way back: the compose file's own one asks "fitness", not in Python
+    grep '^ *test: \["CMD-SHELL", "fitness healthcheck ' "$root/README.md" | sed 's/^ */      /' > "$tmp/healthcheck"
+    [ "$(wc -l < "$tmp/healthcheck")" = 1 ] || { echo "README.md must give the healthcheck line for both once" >&2; return 1; }
+    sed -i -e "/^      test: /{r $tmp/healthcheck" -e 'd}' "$app/compose.yaml"
+    grep -q 'fitness healthcheck .*python' "$app/compose.yaml"
 }
 api() { # <curl arguments>: a request as an invented person, once nginx has found the backend
     local _
@@ -139,7 +150,7 @@ print(*(s["reps"] for e in json.load(sys.stdin)["exercises"] for s in e["sets"])
 }
 data_files() { (cd "$app/data" && find . -type f ! -name '*.lock' -print0 | sort -z | xargs -0 sha256sum); }
 
-start() { # <image> <name>: the app with this backend image under this name, one workout saved, nothing to update
+start() { # <image> <name:tag>: the app with this backend image under this name, one workout saved, nothing to update
     remove_containers
     rm -rf "${app:?}"/* "$app/.env" "$tmp/fault" "$tmp/calls"
     cp "$script" "$app/nas-update.sh"
@@ -153,7 +164,7 @@ start() { # <image> <name>: the app with this backend image under this name, one
   hub:
     image: $run/src-python
     container_name: $run-hub
-    command: ["python", "/hub.py", "hub", "--hub", "0.0.0.0:8086"]
+    command: ["python", "/hub.py", "0.0.0.0:8086"]
     volumes:
       - $tmp/hub.py:/hub.py:ro
 EOF
@@ -161,14 +172,15 @@ EOF
         "$(id -u)" "$(id -g)" "$port" "$run" "$run" > "$app/.env"
     mkdir -p "$app/data"
     : > "$tmp/registry"
-    publish src-python fitness-backend
-    publish src-go fitness-backend-go
-    publish src-frontend-one fitness-frontend
+    publish src-go fitness-backend:latest
+    publish src-python fitness-backend:python
+    publish src-frontend-one fitness-frontend:latest
     publish "$1" "$2"
     name_image "$2"
+    if [ "$1" = src-python ]; then healthcheck_for_both; fi
     # Only the names in use are on this machine, as on the NAS
-    docker rmi "$run/fitness-backend" "$run/fitness-backend-go" "$run/fitness-backend:previous" \
-        "$run/fitness-backend-go:previous" "$run/fitness-frontend:previous" >/dev/null 2>&1 || true
+    docker rmi "$run/fitness-backend" "$run/fitness-backend:python" "$run/fitness-backend:previous" \
+        "$run/fitness-backend-go" "$run/fitness-backend-go:previous" "$run/fitness-frontend:previous" >/dev/null 2>&1 || true
     docker tag "$run/$1" "$run/$2"
     docker tag "$run/src-frontend-one" "$run/fitness-frontend"
     compose up -d hub backend frontend >"$tmp/up.log" 2>&1 || { cat "$tmp/up.log" >&2; return 1; }
@@ -203,16 +215,13 @@ works() { # healthy, and the workout saved before is there
 
 # --- the cases ---------------------------------------------------------------------------------------------------------
 
-case_healthcheck_line() { # README and compose give the same healthcheck
-    local line
-    line=$(grep -o 'test: \["CMD-SHELL", "fitness healthcheck .*' "$root/docker-compose.prod.yml") \
-        || { echo "   docker-compose.prod.yml has no healthcheck for both backends"; return 1; }
-    grep -qF -- "$line" "$root/README.md" || { echo "   README.md doesn't give the healthcheck line: $line"; return 1; }
+case_readme() { # the README names the Python image these tests go back to
+    grep -qF -- "image: $last_python" "$root/README.md" || { echo "   README.md doesn't name $last_python"; return 1; }
 }
 
 case_nothing_new() {
     local before
-    start src-python fitness-backend
+    start src-go fitness-backend:latest
     before=$(docker inspect -f '{{.Id}}' "$run-backend" "$run-frontend")
     update
     exit_code 0
@@ -227,9 +236,9 @@ case_nothing_new() {
     works
 }
 
-case_switch_to_go() {
-    start src-python fitness-backend
-    name_image fitness-backend-go
+case_switch_to_go() { # from the Python image
+    start src-python fitness-backend:python
+    name_image fitness-backend:latest
     update
     exit_code 0
     says "Update complete"
@@ -243,33 +252,50 @@ case_switch_to_go() {
     says "Up to date"
 }
 
-case_switch_to_python() {
-    start src-go fitness-backend-go
-    name_image fitness-backend
+case_switch_to_python() { # as in the README's "The way back to Python"
+    start src-go fitness-backend:latest
+    healthcheck_for_both
+    name_image fitness-backend:python
     update
     exit_code 0
     says "Update complete"
     runs backend src-python
     works
-    is "fitness-backend-go:previous" "$(image_id fitness-backend-go:previous)" "$(image_id src-go)"
+    is "fitness-backend:previous" "$(image_id fitness-backend:previous)" "$(image_id src-go)"
 }
 
-case_new_image() { # a newer image under the same name
-    start src-go fitness-backend-go
-    publish src-go-new fitness-backend-go
+case_drop_backend_go() { # the name from the time of both backends, for the same image; --force makes the new one stick
+    start src-go fitness-backend-go:latest
+    name_image fitness-backend:latest
+    update --force
+    exit_code 0
+    says "Update complete"
+    is "the container's image name" "$(docker inspect -f '{{.Config.Image}}' "$run-backend")" "$run/fitness-backend:latest"
+    works
+    publish src-go-new fitness-backend:latest
     update
     exit_code 0
     runs backend src-go-new
     works
-    is "fitness-backend-go:previous" "$(image_id fitness-backend-go:previous)" "$(image_id src-go)"
+    is "fitness-backend:previous" "$(image_id fitness-backend:previous)" "$(image_id src-go)"
+}
+
+case_new_image() { # a newer image under the same name
+    start src-go fitness-backend:latest
+    publish src-go-new fitness-backend:latest
+    update
+    exit_code 0
+    runs backend src-go-new
+    works
+    is "fitness-backend:previous" "$(image_id fitness-backend:previous)" "$(image_id src-go)"
 }
 
 case_switch_never_healthy() { # with a new frontend in the same run; both go back
     local data night
-    start src-python fitness-backend
-    name_image fitness-backend-go
-    publish src-go-broken fitness-backend-go
-    publish src-frontend-two fitness-frontend
+    start src-python fitness-backend:python
+    name_image fitness-backend:latest
+    publish src-go-broken fitness-backend:latest
+    publish src-frontend-two fitness-frontend:latest
     data=$(data_files)
     for night in first second; do # the next night pulls the same image again, and it ends the same way
         echo "   - the $night night"
@@ -283,15 +309,15 @@ case_switch_never_healthy() { # with a new frontend in the same run; both go bac
         is "the data" "$(data_files)" "$data"
         is "prunes" "$(pruned)" 0
         # The name the compose file asks for has the old image until the next pull
-        is "fitness-backend-go" "$(image_id fitness-backend-go)" "$(image_id src-python)"
+        is "fitness-backend:latest" "$(image_id fitness-backend:latest)" "$(image_id src-python)"
         works
     done
 }
 
 case_new_image_never_healthy() { # under the same name
     local data
-    start src-go fitness-backend-go
-    publish src-go-broken fitness-backend-go
+    start src-go fitness-backend:latest
+    publish src-go-broken fitness-backend:latest
     data=$(data_files)
     update
     exit_code 1
@@ -305,9 +331,9 @@ case_new_image_never_healthy() { # under the same name
 
 case_connection_lost() { # the SSH session that started a switch ends while it waits for a backend that never gets healthy
     local pid _
-    start src-python fitness-backend
-    name_image fitness-backend-go
-    publish src-go-broken fitness-backend-go
+    start src-python fitness-backend:python
+    name_image fitness-backend:latest
+    publish src-go-broken fitness-backend:latest
     : > "$tmp/calls"
     # Its output goes into a pipe whose reader ends with the first line
     env -u COMPOSE_PROJECT_NAME PATH="$bin:$PATH" HEALTH_TIMEOUT=60 bash "$app/nas-update.sh" > >(head -n 1 >/dev/null) 2>&1 &
@@ -327,9 +353,9 @@ case_connection_lost() { # the SSH session that started a switch ends while it w
 }
 
 case_rollback_fails() {
-    start src-python fitness-backend
-    name_image fitness-backend-go
-    publish src-go-broken fitness-backend-go
+    start src-python fitness-backend:python
+    name_image fitness-backend:latest
+    publish src-go-broken fitness-backend:latest
     echo tag-fails > "$tmp/fault"
     update
     exit_code 1
@@ -340,7 +366,7 @@ case_rollback_fails() {
 
 case_no_image() { # a service without an image line
     local before
-    start src-python fitness-backend
+    start src-go fitness-backend:latest
     before=$(docker inspect -f '{{.Id}}' "$run-backend" "$run-frontend")
     # With "build" instead, so the compose file is still a valid one
     sed -i "s|image: $run/fitness-frontend:latest|build: $tmp/nginx|" "$app/compose.yaml"
@@ -351,7 +377,7 @@ case_no_image() { # a service without an image line
 }
 
 cases=("$@")
-[ $# -gt 0 ] || cases=(healthcheck_line nothing_new switch_to_go switch_to_python new_image switch_never_healthy
+[ $# -gt 0 ] || cases=(readme nothing_new switch_to_go switch_to_python drop_backend_go new_image switch_never_healthy
     new_image_never_healthy connection_lost rollback_fails no_image)
 failed=0
 for name in "${cases[@]}"; do

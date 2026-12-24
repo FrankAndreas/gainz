@@ -28,13 +28,8 @@ if changed '^frontend/'; then
     (cd frontend && npm run --silent typecheck && npm run --silent lint)
 fi
 
-if changed '^backend/.*\.py$'; then
-    step "backend ruff"
-    py ruff check backend
-fi
-
-if changed '^backend-go/'; then
-    step "backend-go gofmt and vet"
+if changed '^backend/'; then
+    step "backend gofmt and vet"
     unformatted="$(scripts/go-dev.sh gofmt -l .)"
     if [ -n "$unformatted" ]; then
         echo "gofmt needed: $unformatted"
