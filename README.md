@@ -80,8 +80,8 @@ To add more exercises edit `data/exercises.json` (created on first run):
 }
 ```
 
-Extra keys of your own belong on an exercise, as a further key next to `name`. Don't add one at the top level, next to
-the categories: a text there makes saving every workout fail.
+Extra keys of your own can go on an exercise, next to `name`, or at the top level, next to the categories: the tracker
+ignores them. At the top level, only a list is a category.
 
 ## Project Structure
 
