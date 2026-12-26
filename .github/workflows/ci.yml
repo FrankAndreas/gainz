@@ -32,6 +32,9 @@ jobs:
 
       - run: scripts/go-dev.sh go test -race ./...
 
+      # Known security holes in Go itself and the modules, only those the code reaches
+      - run: scripts/go-dev.sh go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   # nas-update.sh with real containers: new images, the rollback, and the way back to the last Python image
   test-nas-update:
     name: NAS update script
