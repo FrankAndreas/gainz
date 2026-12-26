@@ -52,10 +52,41 @@ updates:
           - "react-dom"
       npm-non-major:
         update-types: ["minor", "patch"]
+      # All security fixes in one PR: CI's npm audit fails as long as one of the holes is left
+      npm-security:
+        applies-to: "security-updates"
+        patterns: ["*"]
     ignore:
       # Ignore major version updates for stability
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+
+  # Browser tests (Playwright)
+  - package-ecosystem: "npm"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    labels:
+      - "dependencies"
+      - "javascript"
+    commit-message:
+      prefix: "chore(e2e)"
+      include: "scope"
+    assignees:
+      - "FrankAndreas"
+    groups:
+      # Playwright's packages must have the same version
+      playwright:
+        patterns:
+          - "@playwright/test"
+          - "playwright-core"
+      npm-non-major:
+        update-types: ["minor", "patch"]
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
@@ -86,6 +117,20 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+
+  # The frontend's development image
+  - package-ecosystem: "docker"
+    directory: "/.devcontainer"
+    schedule:
+      interval: "weekly"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(devcontainer)"
 
   # The backend's images (runtime and development)
   - package-ecosystem: "docker"
