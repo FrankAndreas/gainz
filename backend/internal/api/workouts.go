@@ -111,7 +111,8 @@ func (s *server) exercises(w http.ResponseWriter, _ *http.Request, _ Person) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-// knownExercise tells whether some category of exercises.json has an exercise with this id.
+// knownExercise tells whether some category of exercises.json has an exercise with this id. What isn't a list, e.g. a
+// note next to the categories, is no category (Python failed at it).
 func (s *server) knownExercise(id string) (bool, error) {
 	data, err := s.load(s.exercisesPath())
 	if err != nil {
@@ -124,10 +125,7 @@ func (s *server) knownExercise(id string) (bool, error) {
 	known := false
 	for _, category := range categories.Keys() {
 		value, _ := categories.Get(category)
-		exercises, err := items(value)
-		if err != nil {
-			return false, fmt.Errorf("exercises.json: %w", err)
-		}
+		exercises, _ := value.([]any)
 		for _, exercise := range exercises {
 			found, err := member(exercise, "id")
 			if err != nil {

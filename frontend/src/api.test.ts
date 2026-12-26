@@ -7,7 +7,7 @@ vi.mock('axios', () => ({
 }));
 const mockedAxios = axios as Mocked<typeof axios>;
 
-import { API_URL, errorCode, fetchActiveDates, fetchDayWorkout, fetchMe } from './api';
+import { API_URL, errorCode, fetchActiveDates, fetchDayWorkout, fetchExercises, fetchMe } from './api';
 
 function httpError(status: number, code?: string) {
   return { response: { status, data: code ? { detail: { code } } : { detail: 'x' } } };
@@ -38,6 +38,12 @@ describe('api', () => {
     expect(mockedAxios.get).toHaveBeenCalledWith('/api/workouts', {
       params: { date_from: '2026-01-05', date_to: '2026-01-11' },
     });
+  });
+
+  it('leaves out what is no category of exercises', async () => {
+    const bodyweight = [{ id: 'pushups', name: 'Push-ups', category: 'bodyweight', muscle_groups: [] }];
+    mockedAxios.get.mockResolvedValue({ data: { note: 'text', bodyweight, empty: [], extra: { a: 1 }, none: null } });
+    expect(await fetchExercises()).toEqual({ bodyweight, empty: [] });
   });
 
   it('fetchMe passes on the renew header once a day', async () => {

@@ -139,6 +139,20 @@ func TestHandEditedExercisesKeepOrderAndKeys(t *testing.T) {
 	}
 }
 
+// Something of one's own next to the categories, e.g. a note, is no category: the exercises are still found.
+func TestStrayEntryNextToTheCategoriesIsIgnored(t *testing.T) {
+	a := newTestApp(t)
+	h := a.login("Andreas")
+	for _, stray := range []string{`"text"`, `""`, `1`, `true`, `null`, `{}`, `{"id": "note"}`} {
+		a.write(filepath.Join(a.dir, "exercises.json"),
+			`{"before": `+stray+`, "bodyweight": [{"id": "pushups"}], "after": `+stray+`}`)
+		if w := a.do("POST", "/workouts", entry("pushups", "2026-01-15"), h); w.Code != 200 {
+			t.Errorf("%s: %d %s", stray, w.Code, w.Body)
+		}
+		answers(t, a.do("POST", "/workouts", entry("note", "2026-01-15"), h), 404, `{"detail": "Exercise not found"}`)
+	}
+}
+
 func TestValidEntry(t *testing.T) {
 	a := newTestApp(t)
 	answers(t, a.do("POST", "/workouts",
@@ -338,8 +352,7 @@ func TestUnusableFilesAreA500(t *testing.T) {
 			t.Errorf("%s became %s", content, got)
 		}
 	}
-	for _, content := range []string{``, `[]`, `{"a": "text"}`, `{"a": [{"name": "no id"}]}`, `{"a": 1}`,
-		`{"a": [{"id": "pushups"}, {"id": []}]}`} {
+	for _, content := range []string{``, `[]`, `{"a": [{"name": "no id"}]}`, `{"a": [{"id": "pushups"}, {"id": []}]}`} {
 		a.write(filepath.Join(a.dir, "exercises.json"), content)
 		answers(t, a.do("POST", "/workouts", entry("pushups", "2026-01-16"), a.login("Andreas")), 500, broken)
 	}

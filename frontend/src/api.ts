@@ -57,8 +57,11 @@ export async function fetchHubLinks(): Promise<HubLinks> {
 }
 
 export async function fetchExercises(): Promise<{ [key: string]: Exercise[] }> {
-  const res = await axios.get(`${API_URL}/exercises`);
-  return res.data;
+  const res = await axios.get<Record<string, unknown>>(`${API_URL}/exercises`);
+  // The file is edited by hand: what isn't a list, e.g. a note next to the categories, is no category
+  return Object.fromEntries(
+    Object.entries(res.data).filter((entry): entry is [string, Exercise[]] => Array.isArray(entry[1])),
+  );
 }
 
 export async function fetchActiveDates(weekDates: string[]): Promise<Set<string>> {
